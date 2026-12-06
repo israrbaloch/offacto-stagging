@@ -263,6 +263,9 @@ class AdminCompanyController extends Controller
         $data = $request->validate([
             'company_name' => ['required', 'string', 'max:255'],
             'legal_name' => ['nullable', 'string', 'max:255'],
+            'legal_form' => ['nullable', 'string', 'in:vzw,bv,sole_trader,nv'],
+            'enterprise_number' => ['nullable', 'string', 'max:32'],
+            'court_division' => ['nullable', 'string', 'max:120'],
             'first_name' => ['required', 'string', 'max:255'],
             'surname' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', Rule::unique('companies', 'email')->ignore($company->id)],

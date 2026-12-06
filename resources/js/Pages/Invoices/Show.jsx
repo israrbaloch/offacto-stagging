@@ -9,6 +9,7 @@ import SendInvoiceModal from '../../Components/SendInvoiceModal';
 import AuthenticatedLayout from '../../Layouts/AuthenticatedLayout';
 import { useUi } from '../../context/UiContext';
 import { t } from '../../lib/i18n';
+import { companyLegalLines } from '../../lib/companyProfile';
 import { customerName, formatDate, money } from '../../lib/utils';
 
 export default function Show({
@@ -189,10 +190,11 @@ export default function Show({
                     offerNumber={invoice.offer?.offer_number}
                     documentType={invoice.parent_invoice_id ? 'credit' : 'invoice'}
                     showMollieLink={Boolean(mollieConfigured && invoice.mollie_checkout_url)}
+                    legalLines={companyLegalLines(company)}
                     fromVatNumber={company.vat_number || ''}
                     toVatNumber={customer.vat_number || ''}
                     from={{
-                        name: company.company_name,
+                        name: company.legal_name || company.company_name,
                         street: company.street,
                         house: company.house,
                         postal_code: company.postal_code,

@@ -13,7 +13,7 @@ import AuthenticatedLayout from '../Layouts/AuthenticatedLayout';
 import { useUi } from '../context/UiContext';
 import { t } from '../lib/i18n';
 import { belgianStructuredReference } from '../lib/belgianPayment';
-import { publicCompanyProfile } from '../lib/companyProfile';
+import { companyLegalLines, publicCompanyProfile } from '../lib/companyProfile';
 import { lookupPeppolParticipant } from '../lib/peppolLookup';
 import { calendarDate, customerName, formatDate, money, optionsFromMap } from '../lib/utils';
 
@@ -183,7 +183,7 @@ export default function InvoiceEditor({
     const { activeCompany, flash, defaultReminderMessage: pageReminderMessage = '' } = usePage().props;
     const companyProfile = publicCompanyProfile(
         {
-            name: activeCompany?.company_name,
+            name: activeCompany?.legal_name || activeCompany?.company_name,
             street: activeCompany?.street,
             house: activeCompany?.house,
             postal_code: activeCompany?.postal_code,
@@ -192,6 +192,7 @@ export default function InvoiceEditor({
         },
         activeCompany?.vat_number || '',
     );
+    const sellerLegalLines = companyLegalLines(activeCompany);
     const reminderDefault = defaultReminderMessage || pageReminderMessage || '';
     const { toast, confirm } = useUi();
     const parsed = parseIntro(invoice?.intro || '');
@@ -1110,6 +1111,7 @@ export default function InvoiceEditor({
                                         invoice?.id,
                                     )}
                                     from={companyProfile.from}
+                                    legalLines={sellerLegalLines}
                                     fromVatNumber={companyProfile.vat}
                                     toVatNumber={selectedCustomer?.vat_number || ''}
                                     to={{

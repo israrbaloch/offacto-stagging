@@ -8,7 +8,7 @@
     $theme = BrandColors::resolve(is_array($settings?->theme) ? $settings->theme : null);
     $brand = $theme['primary'];
     $customer = $invoice->customer;
-    $fromName = $company?->company_name ?: trim(($company?->first_name.' '.$company?->surname));
+    $fromName = \App\Support\CompanyLegalInformation::legalName($company);
     $toName = $customer?->org_name ?: trim(($customer?->first_name.' '.$customer?->surname)) ?: 'Client';
     $fromLine = trim(($company?->street ?? '').' '.($company?->house ?? ''));
     $fromCity = trim(($company?->postal_code ?? '').' '.($company?->city ?? ''));
@@ -69,6 +69,7 @@
                             @if($fromLine){{ $fromLine }}<br>@endif
                             {{ $fromCity }}
                             @if($company?->vat_number)<br>VAT: {{ $company->vat_number }}@endif
+                            @include('partials.company-legal', ['company' => $company])
                         </div>
                     </td>
                     <td style="width: 45%; text-align: right;">
@@ -91,6 +92,7 @@
                         @if($fromLine){{ $fromLine }}<br>@endif
                         {{ $fromCity }}
                         @if($company?->vat_number)<br>VAT: {{ $company->vat_number }}@endif
+                        @include('partials.company-legal', ['company' => $company])
                     </div>
                 </td>
                 <td style="width: 45%; text-align: right;">

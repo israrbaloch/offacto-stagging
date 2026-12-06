@@ -10,7 +10,7 @@
     $secondary = $theme['secondary'];
     $headerBg = $primary.'14';
     $customer = $invoice->customer;
-    $fromName = $company?->company_name ?: trim(($company?->first_name.' '.$company?->surname));
+    $fromName = \App\Support\CompanyLegalInformation::legalName($company);
     $toName = $customer?->org_name ?: trim(($customer?->first_name.' '.$customer?->surname)) ?: 'Client to be selected';
     $client = trim(($customer?->first_name.' '.$customer?->surname));
     $vatRate = $vatRate ?? 21;
@@ -96,6 +96,7 @@
                 {{ trim(($company?->postal_code.' '.$company?->city)) }}<br>
                 {{ $company?->email }}
                 @if($company?->vat_number)<br>VAT: {{ $company->vat_number }}@endif
+                @include('partials.company-legal', ['company' => $company])
             </td>
         </tr>
     </table>

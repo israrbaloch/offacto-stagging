@@ -30,6 +30,7 @@ export default function InvoicePreviewModern({
     showMollieLink = false,
     mollieUrl = '',
     paymentAnchor,
+    legalLines = [],
     fromVatNumber = '',
     toVatNumber = '',
 }) {
@@ -79,6 +80,12 @@ export default function InvoicePreviewModern({
                                 {formatVatNumber(fromVatNumber)}
                             </>
                         ) : null}
+                        {legalLines.map((line) => (
+                            <span key={line}>
+                                <br />
+                                {line}
+                            </span>
+                        ))}
                     </div>
                 </div>
                 <div className="offacto-demo-modern-hero-right">

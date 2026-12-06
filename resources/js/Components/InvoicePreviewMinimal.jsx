@@ -31,6 +31,7 @@ export default function InvoicePreviewMinimal({
     showMollieLink = false,
     mollieUrl = '',
     paymentAnchor,
+    legalLines = [],
     fromVatNumber = '',
     toVatNumber = '',
     paperClassName = 'offacto-demo-paper',
@@ -83,6 +84,12 @@ export default function InvoicePreviewMinimal({
                                 {formatVatNumber(fromVatNumber)}
                             </>
                         ) : null}
+                        {legalLines.map((line) => (
+                            <span key={line}>
+                                <br />
+                                {line}
+                            </span>
+                        ))}
                     </div>
                 </div>
                 <div className="offacto-demo-paper-head-right">

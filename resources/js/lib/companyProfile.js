@@ -23,6 +23,37 @@ export function isPlaceholderAddress(from = {}) {
 }
 
 /** Drop seeded placeholder contact details so they are not printed on a document. */
+const LEGAL_FORM_LABELS = {
+    vzw: 'VZW/ASBL',
+    bv: 'BV',
+    nv: 'NV',
+};
+
+export function legalFormLabel(code) {
+    const key = String(code || '').trim();
+    if (!key || key === 'sole_trader') {
+        return '';
+    }
+    return LEGAL_FORM_LABELS[key] || key;
+}
+
+export function companyLegalLines(company = {}) {
+    const lines = [];
+    const form = legalFormLabel(company.legal_form);
+    if (form) {
+        lines.push(form);
+    }
+    const enterprise = String(company.enterprise_number || '').trim();
+    if (enterprise) {
+        lines.push(`Enterprise number: ${enterprise}`);
+    }
+    const court = String(company.court_division || '').trim();
+    if (court) {
+        lines.push(court);
+    }
+    return lines;
+}
+
 export function publicCompanyProfile(from = {}, vat = '') {
     const addressPlaceholder = isPlaceholderAddress(from);
     const vatPlaceholder = isPlaceholderVat(vat);

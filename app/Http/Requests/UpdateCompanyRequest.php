@@ -15,6 +15,20 @@ class UpdateCompanyRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $nullable = [];
+        foreach (['legal_name', 'legal_form', 'enterprise_number', 'court_division', 'vat_number'] as $field) {
+            if ($this->exists($field) && trim((string) $this->input($field)) === '') {
+                $nullable[$field] = null;
+            }
+        }
+
+        if ($nullable !== []) {
+            $this->merge($nullable);
+        }
+    }
+
     /**
      * Get the validation rules that apply to the request.
      *
@@ -29,8 +43,12 @@ class UpdateCompanyRequest extends FormRequest
             'surname' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('companies', 'email')->ignore($company?->id)],
             'phone' => ['required', 'string', 'max:255', Rule::unique('companies', 'phone')->ignore($company?->id)],
-            'vat_number' => ['required', 'string', 'max:255'],
+            'vat_number' => ['nullable', 'string', 'max:255'],
+            'enterprise_number' => ['nullable', 'string', 'max:32'],
             'company_name' => ['required', 'string', 'max:255'],
+            'legal_name' => ['nullable', 'string', 'max:255'],
+            'legal_form' => ['nullable', 'string', 'in:vzw,bv,sole_trader,nv'],
+            'court_division' => ['nullable', 'string', 'max:120'],
             'street' => ['required', 'string', 'max:255'],
             'house' => ['required', 'string', 'max:255'],
             'postal_code' => ['required', 'string', 'max:255'],

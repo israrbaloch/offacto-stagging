@@ -13,6 +13,7 @@ use App\Models\Company;
 use App\Models\CompanySetting;
 use App\Models\SiteSetting;
 use App\Models\Status;
+use App\Support\CompanyAccess;
 use App\Support\PublicStorage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -124,6 +125,10 @@ class ProfileController extends Controller
     {
         $user = $request->user();
         $company = $user->activeCompany();
+
+        if ($company && ($deny = CompanyAccess::denyWrite($user, $company, false, 'settings.company'))) {
+            return $deny;
+        }
 
         if (! $company) {
             $companyData = [

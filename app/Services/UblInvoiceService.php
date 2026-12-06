@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Invoice;
+use App\Support\CompanyLegalInformation;
 use DOMDocument;
 
 /**
@@ -127,6 +128,9 @@ class UblInvoiceService
     {
         $company = $invoice->company;
         $companySetting = $company->companySetting ?? null;
+        $legalName = CompanyLegalInformation::legalName($company);
+        $enterpriseNumber = CompanyLegalInformation::enterpriseNumber($company);
+        $legalForm = CompanyLegalInformation::legalFormLabel($company?->legal_form);
 
         $supplierParty = $dom->createElement('cac:AccountingSupplierParty');
         $party = $dom->createElement('cac:Party');
@@ -134,7 +138,7 @@ class UblInvoiceService
         // Endpoint ID (e.g., VAT number for Peppol)
         if ($company->vat_number) {
             $endpointID = $dom->createElement('cbc:EndpointID', $company->vat_number);
-            $endpointID->setAttribute('schemeID', '9925'); // NL VAT scheme
+            $endpointID->setAttribute('schemeID', '9925');
             $party->appendChild($endpointID);
         }
 
@@ -147,7 +151,7 @@ class UblInvoiceService
 
         // Party Name
         $partyName = $dom->createElement('cac:PartyName');
-        $this->addElement($dom, $partyName, 'cbc:Name', $company->company_name ?? ($company->first_name . ' ' . $company->surname));
+        $this->addElement($dom, $partyName, 'cbc:Name', $legalName);
         $party->appendChild($partyName);
 
         // Postal Address
@@ -162,7 +166,7 @@ class UblInvoiceService
             $this->addElement($dom, $postalAddress, 'cbc:PostalZone', $company->postal_code);
         }
         $country = $dom->createElement('cac:Country');
-        $this->addElement($dom, $country, 'cbc:IdentificationCode', 'NL'); // Default to NL
+        $this->addElement($dom, $country, 'cbc:IdentificationCode', 'BE');
         $postalAddress->appendChild($country);
         $party->appendChild($postalAddress);
 
@@ -178,9 +182,19 @@ class UblInvoiceService
 
         // Party Legal Entity
         $partyLegalEntity = $dom->createElement('cac:PartyLegalEntity');
-        $this->addElement($dom, $partyLegalEntity, 'cbc:RegistrationName', $company->company_name ?? ($company->first_name . ' ' . $company->surname));
-        if ($companySetting && $companySetting->registration_number) {
-            $this->addElement($dom, $partyLegalEntity, 'cbc:CompanyID', $companySetting->registration_number);
+        $this->addElement($dom, $partyLegalEntity, 'cbc:RegistrationName', $legalName);
+        $companyId = $enterpriseNumber ?: ($companySetting?->registration_number ?? null);
+        if (filled($companyId)) {
+            $this->addElement($dom, $partyLegalEntity, 'cbc:CompanyID', (string) $companyId);
+        }
+        if ($legalForm) {
+            $this->addElement($dom, $partyLegalEntity, 'cbc:CompanyLegalForm', $legalForm);
+        }
+        $courtDivision = CompanyLegalInformation::courtDivision($company);
+        if ($courtDivision) {
+            $scheme = $dom->createElement('cac:CorporateRegistrationScheme');
+            $this->addElement($dom, $scheme, 'cbc:Name', $courtDivision);
+            $partyLegalEntity->appendChild($scheme);
         }
         $party->appendChild($partyLegalEntity);
 

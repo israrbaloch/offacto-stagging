@@ -26,6 +26,7 @@ export default function InvoicePreviewClassicPaper({
     theme = {},
     logoUrl,
     documentType = 'invoice',
+    legalLines = [],
     fromVatNumber = '',
     toVatNumber = '',
     iban = '',
@@ -125,6 +126,12 @@ export default function InvoicePreviewClassicPaper({
                                     {formatVatNumber(fromVatNumber)}
                                 </>
                             ) : null}
+                            {legalLines.map((line) => (
+                                <span key={line}>
+                                    <br />
+                                    {line}
+                                </span>
+                            ))}
                         </div>
                     </div>
                 </div>

@@ -173,11 +173,15 @@ export default function CompanySettingsIndex({
 
     const companyForm = useForm({
         company_name: company?.company_name || '',
+        legal_name: company?.legal_name || '',
+        legal_form: company?.legal_form || '',
         first_name: company?.first_name || '',
         surname: company?.surname || '',
         email: company?.email || '',
         phone: company?.phone || '',
         vat_number: company?.vat_number || '',
+        enterprise_number: company?.enterprise_number || '',
+        court_division: company?.court_division || '',
         street: company?.street || '',
         house: company?.house || '',
         postal_code: company?.postal_code || '',
@@ -379,6 +383,24 @@ export default function CompanySettingsIndex({
                                         <Field label={t('company_settings.org_name')} error={companyForm.errors.company_name}>
                                             <input className={fieldClass} value={companyForm.data.company_name} onChange={(e) => companyForm.setData('company_name', e.target.value)} />
                                         </Field>
+                                        <Field label={t('company_settings.legal_name')} error={companyForm.errors.legal_name}>
+                                            <input className={fieldClass} value={companyForm.data.legal_name} onChange={(e) => companyForm.setData('legal_name', e.target.value)} />
+                                        </Field>
+                                    </div>
+                                    <div className="offacto-settings-fg2">
+                                        <Field label={t('auth.legal_form')} error={companyForm.errors.legal_form}>
+                                            <select
+                                                className={fieldClass}
+                                                value={companyForm.data.legal_form}
+                                                onChange={(e) => companyForm.setData('legal_form', e.target.value)}
+                                            >
+                                                <option value="">{t('common.select')}</option>
+                                                <option value="vzw">{t('auth.legal_form_vzw')}</option>
+                                                <option value="bv">{t('auth.legal_form_bv')}</option>
+                                                <option value="sole_trader">{t('auth.legal_form_sole_trader')}</option>
+                                                <option value="nv">{t('auth.legal_form_nv')}</option>
+                                            </select>
+                                        </Field>
                                         <Field label={t('companies.vat')} error={companyForm.errors.vat_number}>
                                             <div className="offacto-settings-inrow">
                                                 <div className={`offacto-settings-inp-wrap${viesState === 'valid' ? ' is-valid' : ''}`}>
@@ -404,6 +426,24 @@ export default function CompanySettingsIndex({
                                                     {viesState === 'checking' ? t('customers.vies_checking') : 'VIES'}
                                                 </button>
                                             </div>
+                                        </Field>
+                                    </div>
+                                    <div className="offacto-settings-fg2">
+                                        <Field label={t('company_settings.enterprise_number')} error={companyForm.errors.enterprise_number}>
+                                            <input
+                                                className={fieldClass}
+                                                value={companyForm.data.enterprise_number}
+                                                onChange={(e) => companyForm.setData('enterprise_number', e.target.value)}
+                                                placeholder="0123.456.789"
+                                            />
+                                        </Field>
+                                        <Field label={t('company_settings.court_division')} error={companyForm.errors.court_division}>
+                                            <input
+                                                className={fieldClass}
+                                                value={companyForm.data.court_division}
+                                                onChange={(e) => companyForm.setData('court_division', e.target.value)}
+                                                placeholder={t('company_settings.court_division_placeholder')}
+                                            />
                                         </Field>
                                     </div>
                                     <div className="offacto-settings-fg2">

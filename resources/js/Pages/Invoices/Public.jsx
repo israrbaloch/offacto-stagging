@@ -10,6 +10,7 @@ import SignatureField from '../../Components/SignatureField';
 import VoiceNoteField from '../../Components/VoiceNoteField';
 import { DEFAULT_BRAND_PRIMARY, DEFAULT_BRAND_SECONDARY } from '../../lib/brand';
 import { t } from '../../lib/i18n';
+import { companyLegalLines } from '../../lib/companyProfile';
 import { money } from '../../lib/utils';
 
 export default function Public({ invoice, token, canAcknowledge }) {
@@ -136,6 +137,7 @@ export default function Public({ invoice, token, canAcknowledge }) {
                             city: invoice.company?.city,
                             email: invoice.company?.email,
                         }}
+                        legalLines={companyLegalLines(invoice.company)}
                         fromVatNumber={invoice.company?.vat_number || ''}
                         toVatNumber={invoice.customer?.vat_number || ''}
                         to={{

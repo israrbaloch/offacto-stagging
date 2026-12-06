@@ -38,11 +38,15 @@ function Card({ icon, title, hint, children }) {
 export default function Create({ languages = {}, requireCompanyApproval }) {
     const { data, setData, post, processing, errors } = useForm({
         company_name: '',
+        legal_name: '',
+        legal_form: '',
         first_name: '',
         surname: '',
         email: '',
         phone: '',
         vat_number: '',
+        enterprise_number: '',
+        court_division: '',
         street: '',
         house: '',
         postal_code: '',
@@ -93,6 +97,23 @@ export default function Create({ languages = {}, requireCompanyApproval }) {
                             <Field label="Company name" error={errors.company_name}>
                                 <input className={fieldClass} value={data.company_name} onChange={(e) => setData('company_name', e.target.value)} />
                             </Field>
+                            <Field label="Legal company name" error={errors.legal_name}>
+                                <input className={fieldClass} value={data.legal_name} onChange={(e) => setData('legal_name', e.target.value)} />
+                            </Field>
+                            <Field label="Legal form" error={errors.legal_form}>
+                                <SelectMenu
+                                    value={data.legal_form}
+                                    onChange={(e) => setData('legal_form', e.target.value)}
+                                    placeholder="Optional"
+                                    className={fieldClass}
+                                    options={[
+                                        { value: 'vzw', label: 'VZW/ASBL' },
+                                        { value: 'bv', label: 'BV' },
+                                        { value: 'sole_trader', label: 'Sole trader' },
+                                        { value: 'nv', label: 'NV' },
+                                    ]}
+                                />
+                            </Field>
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <Field label="First name" error={errors.first_name}>
                                     <input className={fieldClass} value={data.first_name} onChange={(e) => setData('first_name', e.target.value)} />
@@ -111,6 +132,17 @@ export default function Create({ languages = {}, requireCompanyApproval }) {
                             </div>
                             <Field label="VAT / Tax number" error={errors.vat_number}>
                                 <input className={fieldClass} value={data.vat_number} onChange={(e) => setData('vat_number', e.target.value)} />
+                            </Field>
+                            <Field label="Enterprise number" error={errors.enterprise_number}>
+                                <input className={fieldClass} value={data.enterprise_number} onChange={(e) => setData('enterprise_number', e.target.value)} />
+                            </Field>
+                            <Field label="Court of the enterprise" error={errors.court_division}>
+                                <input
+                                    className={fieldClass}
+                                    value={data.court_division}
+                                    onChange={(e) => setData('court_division', e.target.value)}
+                                    placeholder="RPR Antwerpen, afdeling Turnhout"
+                                />
                             </Field>
                             <Field label="Self-employed activity" error={errors.self_employed_activity}>
                                 <SelectMenu

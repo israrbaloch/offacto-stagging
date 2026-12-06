@@ -6,6 +6,7 @@ use App\Models\Invoice;
 use App\Models\SiteSetting;
 use App\Support\BelgianPaymentReference;
 use App\Support\CompanyDocumentTemplate;
+use App\Support\CompanyLegalInformation;
 use App\Support\OfferSignature;
 use App\Support\PublicStorage;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -134,7 +135,10 @@ class PublicInvoiceController extends Controller
             'customer_acknowledged_at' => $invoice->customer_acknowledged_at?->toIso8601String(),
             'mollie_checkout_url' => $invoice->mollie_checkout_url,
             'company' => [
-                'name' => $invoice->company?->company_name,
+                'name' => CompanyLegalInformation::legalName($invoice->company),
+                'legal_form' => $invoice->company?->legal_form,
+                'enterprise_number' => $invoice->company?->enterprise_number,
+                'court_division' => $invoice->company?->court_division,
                 'email' => $invoice->company?->email,
                 'street' => $invoice->company?->street,
                 'house' => $invoice->company?->house,

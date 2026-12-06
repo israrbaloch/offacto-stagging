@@ -77,6 +77,10 @@ class HandleInertiaRequests extends Middleware
             'activeCompany' => $active ? [
                 'id' => $active->id,
                 'company_name' => $active->company_name,
+                'legal_name' => $active->legal_name,
+                'legal_form' => $active->legal_form,
+                'enterprise_number' => $active->enterprise_number,
+                'court_division' => $active->court_division,
                 'first_name' => $active->first_name,
                 'surname' => $active->surname,
                 'street' => $active->street,
