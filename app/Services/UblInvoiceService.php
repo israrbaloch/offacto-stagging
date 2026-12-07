@@ -105,8 +105,8 @@ class UblInvoiceService
         // Payment Terms
         if ($invoice->due_date) {
             $paymentTerms = $dom->createElement('cac:PaymentTerms');
-            $daysUntilDue = now()->diffInDays($invoice->due_date, false);
-            $this->addElement($dom, $paymentTerms, 'cbc:Note', 'Payment due within ' . max(0, $daysUntilDue) . ' days');
+            $daysUntilDue = $this->paymentTermDays($invoice);
+            $this->addElement($dom, $paymentTerms, 'cbc:Note', 'Payment due within '.$daysUntilDue.' days');
             $root->appendChild($paymentTerms);
         }
 
@@ -250,7 +250,7 @@ class UblInvoiceService
         $customer = $invoice->customer;
         $customer->loadMissing('country');
         $customerCountry = strtoupper(trim((string) ($customer->country?->code ?? '')));
-        $customerVat = trim((string) ($customer->vat_number ?? ''));
+        $customerVat = (string) (CompanyLegalInformation::peppolVatIdentifier($customer->vat_number) ?? '');
 
         $customerParty = $dom->createElement('cac:AccountingCustomerParty');
         $party = $dom->createElement('cac:Party');
@@ -527,6 +527,28 @@ class UblInvoiceService
         if (filled($vatDecision['wording'])) {
             $this->addElement($dom, $taxCategory, 'cbc:TaxExemptionReason', (string) $vatDecision['wording']);
         }
+    }
+
+    /**
+     * Whole calendar days of the document payment term (invoice date → due date).
+     */
+    private function paymentTermDays(Invoice $invoice): int
+    {
+        $term = strtolower(trim((string) ($invoice->payment_term ?? '')));
+        if ($term === 'immediate') {
+            return 0;
+        }
+        if (preg_match('/^days:(\d{1,3})$/', $term, $match) === 1) {
+            return (int) $match[1];
+        }
+        if (preg_match('/^\d{1,3}$/', $term) === 1) {
+            return (int) $term;
+        }
+
+        $start = ($invoice->invoice_date ?? now())->copy()->startOfDay();
+        $due = $invoice->due_date->copy()->startOfDay();
+
+        return max(0, (int) round((float) $start->diffInDays($due, false)));
     }
 
     /**

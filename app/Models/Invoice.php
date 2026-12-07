@@ -260,9 +260,16 @@ class Invoice extends Model
 
     /**
      * Get the remaining amount due.
+     *
+     * Sales invoices never go below zero (Mollie, reminders, overdue).
+     * Credit notes keep a negative remaining credit until settled.
      */
     public function getAmountDueAttribute(): float
     {
+        if ($this->isCreditNote()) {
+            return round((float) $this->total + (float) $this->amount_paid, 2);
+        }
+
         return max(0, $this->total - $this->amount_paid);
     }
 
@@ -313,7 +320,15 @@ class Invoice extends Model
      */
     public function isPaid(): bool
     {
-        return $this->payment_status === self::PAYMENT_PAID || $this->amount_due <= 0;
+        if ($this->payment_status === self::PAYMENT_PAID) {
+            return true;
+        }
+
+        if ($this->isCreditNote()) {
+            return abs((float) $this->amount_due) < 0.009;
+        }
+
+        return $this->amount_due <= 0;
     }
 
     /**
@@ -354,6 +369,10 @@ class Invoice extends Model
      */
     public function isOverdue(): bool
     {
+        if ($this->isCreditNote()) {
+            return false;
+        }
+
         return $this->due_date && $this->due_date->isPast() && ! $this->isPaid() && ! $this->isDraft();
     }
 
@@ -372,7 +391,15 @@ class Invoice extends Model
     {
         $amountDue = $this->amount_due;
 
-        if ($amountDue <= 0) {
+        if ($this->isCreditNote()) {
+            if (abs((float) $amountDue) < 0.009) {
+                $this->payment_status = self::PAYMENT_PAID;
+            } elseif ($this->amount_paid > 0) {
+                $this->payment_status = self::PAYMENT_PARTIAL;
+            } else {
+                $this->payment_status = self::PAYMENT_UNPAID;
+            }
+        } elseif ($amountDue <= 0) {
             $this->payment_status = self::PAYMENT_PAID;
         } elseif ($this->amount_paid > 0) {
             $this->payment_status = self::PAYMENT_PARTIAL;

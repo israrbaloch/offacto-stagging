@@ -54,10 +54,22 @@ export function companyLegalLines(company = {}) {
     return lines;
 }
 
-export function publicCompanyProfile(from = {}, vat = '') {
+export function publicCompanyProfile(from = {}, vat = '', options = {}) {
+    const applyPlaceholders = options.applyPlaceholders !== false;
     const addressPlaceholder = isPlaceholderAddress(from);
     const vatPlaceholder = isPlaceholderVat(vat);
     const emailPlaceholder = isPlaceholderEmail(from.email);
+    const hasAddress = String(from.street || '').trim() !== '' && String(from.city || '').trim() !== '';
+    const hasVat = String(vat || '').trim() !== '';
+
+    if (!applyPlaceholders) {
+        return {
+            from,
+            vat,
+            incomplete: !hasAddress || !hasVat,
+            emailPlaceholder,
+        };
+    }
 
     return {
         from: {

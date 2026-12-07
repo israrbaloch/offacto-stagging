@@ -54,9 +54,33 @@ final class CompanyLegalInformation
 
     public static function vatNumber(?Company $company): ?string
     {
-        $value = trim((string) ($company?->vat_number ?? ''));
+        return self::peppolVatIdentifier($company?->vat_number);
+    }
 
-        return $value !== '' ? $value : null;
+    /**
+     * Electronic VAT identifier for UBL/Peppol. Placeholder and non-VAT strings are omitted.
+     */
+    public static function peppolVatIdentifier(?string $vat): ?string
+    {
+        $raw = trim((string) $vat);
+        if ($raw === '') {
+            return null;
+        }
+
+        $compact = strtoupper((string) preg_replace('/[\s.\-]+/', '', $raw));
+        if ($compact === '' || $compact === 'VAT123456789') {
+            return null;
+        }
+
+        if (preg_match('/^BE[0-9]{9,10}$/', $compact) === 1) {
+            return $compact;
+        }
+
+        if (preg_match('/^[A-Z]{2}[A-Z0-9]{2,12}$/', $compact) === 1) {
+            return $compact;
+        }
+
+        return null;
     }
 
     public static function courtDivision(?Company $company): ?string

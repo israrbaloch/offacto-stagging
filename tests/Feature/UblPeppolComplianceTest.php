@@ -128,6 +128,84 @@ class UblPeppolComplianceTest extends TestCase
         $this->assertNotNull($invoice->fresh()->peppol_sent_at);
     }
 
+    public function test_buyer_without_vat_has_no_endpoint_and_cannot_be_sent_over_peppol(): void
+    {
+        $invoice = $this->issuedInvoice();
+        $invoice->customer->update(['vat_number' => null]);
+        $loaded = $invoice->fresh()->load(['customer.country', 'items.service', 'company.companySetting']);
+        $xml = (new UblInvoiceService())->generate($loaded);
+
+        $this->assertDoesNotMatchRegularExpression('/AccountingCustomerParty[\s\S]*EndpointID/', $xml);
+        $this->assertContains(
+            'Buyer electronic address (EndpointID) is required.',
+            (new PeppolBisBillingValidator())->validate($xml, $loaded)
+        );
+
+        $loaded->company->companySetting->update([
+            'peppol_enabled' => true,
+            'peppol_test_endpoint' => 'https://peppol.test/send',
+            'peppol_test_token' => 'token',
+        ]);
+        Http::fake();
+        try {
+            app(PeppolSendService::class)->send($loaded->fresh()->load(['company.companySetting', 'customer.country', 'items.service']));
+            $this->fail('Invoice without buyer EndpointID was sent.');
+        } catch (UblValidationException $e) {
+            $this->assertNotEmpty($e->errors());
+        }
+        Http::assertNothingSent();
+        $this->assertNull($invoice->fresh()->peppol_sent_at);
+    }
+
+    public function test_placeholder_seller_vat_is_not_emitted_as_a_peppol_identifier(): void
+    {
+        $invoice = $this->issuedInvoice();
+        $invoice->company->update([
+            'vat_number' => 'VAT123456789',
+            'enterprise_number' => null,
+        ]);
+        $loaded = $invoice->fresh()->load(['customer.country', 'items.service', 'company.companySetting']);
+        $xml = (new UblInvoiceService())->generate($loaded);
+
+        $this->assertStringNotContainsString('VAT123456789', $xml);
+        $dom = new \DOMDocument();
+        $dom->loadXML($xml);
+        $xp = new \DOMXPath($dom);
+        $xp->registerNamespace('cac', 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2');
+        $xp->registerNamespace('cbc', 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2');
+        $this->assertSame(0, $xp->query('//cac:AccountingSupplierParty//cbc:EndpointID')->length);
+        $this->assertSame(0, $xp->query('//cac:AccountingSupplierParty//cbc:CompanyID[@schemeID="0208"]')->length);
+        $this->assertContains(
+            'Seller electronic address (EndpointID) is required.',
+            (new PeppolBisBillingValidator())->validate($xml, $loaded)
+        );
+    }
+
+    public function test_payment_terms_use_whole_calendar_days(): void
+    {
+        $invoice = $this->issuedInvoice();
+        $invoice->update([
+            'invoice_date' => '2026-12-01',
+            'due_date' => '2026-12-31',
+            'payment_term' => '30',
+        ]);
+        $xml = (new UblInvoiceService())->generate($invoice->fresh()->load(['customer.country', 'items.service', 'company.companySetting']));
+        $this->assertStringContainsString('Payment due within 30 days', $xml);
+
+        $invoice->update(['payment_term' => 'immediate']);
+        $xml = (new UblInvoiceService())->generate($invoice->fresh()->load(['customer.country', 'items.service', 'company.companySetting']));
+        $this->assertStringContainsString('Payment due within 0 days', $xml);
+
+        $invoice->update(['payment_term' => 'days:21']);
+        $xml = (new UblInvoiceService())->generate($invoice->fresh()->load(['customer.country', 'items.service', 'company.companySetting']));
+        $this->assertStringContainsString('Payment due within 21 days', $xml);
+
+        $invoice->update(['payment_term' => null]);
+        $xml = (new UblInvoiceService())->generate($invoice->fresh()->load(['customer.country', 'items.service', 'company.companySetting']));
+        $this->assertStringContainsString('Payment due within 30 days', $xml);
+        $this->assertDoesNotMatchRegularExpression('/Payment due within \d+\.\d+ days/', $xml);
+    }
+
     private function issuedInvoice(
         string $vatTreatment = 'standard',
         float $vatRate = 21,

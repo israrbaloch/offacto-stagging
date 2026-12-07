@@ -42,6 +42,9 @@ class CreditNoteComplianceTest extends TestCase
         $this->assertSame(-130.0, $credit->subtotal);
         $this->assertSame(-27.3, $credit->tax_amount);
         $this->assertSame(-157.3, $credit->total);
+        $this->assertSame(-157.3, $credit->amount_due);
+        $this->assertFalse($credit->isPaid());
+        $this->assertSame(Invoice::PAYMENT_UNPAID, $credit->payment_status);
         $this->assertSame('standard', $credit->vat_treatment);
         $this->assertEquals(21, (float) $credit->vat_rate);
 
@@ -82,6 +85,8 @@ class CreditNoteComplianceTest extends TestCase
         $this->assertSame(-1.0, (float) $first->items()->value('quantity'));
         $this->assertSame(-100.0, $first->subtotal);
         $this->assertSame(-21.0, $first->tax_amount);
+        $this->assertSame(-121.0, $first->amount_due);
+        $this->assertFalse($first->isPaid());
 
         $this->actingAs($user)
             ->post(route('invoices.credit-note', $source))
@@ -187,6 +192,16 @@ class CreditNoteComplianceTest extends TestCase
 
         $this->expectException(\RuntimeException::class);
         $credit->update(['parent_invoice_id' => null]);
+    }
+
+    public function test_sales_invoice_amount_due_stays_non_negative(): void
+    {
+        [, $company, $customer, , $sent] = $this->workspace();
+        $invoice = $this->issuedInvoice($company, $customer, $sent, 1, 100, 21);
+        $this->assertSame(121.0, $invoice->total);
+        $this->assertSame(121.0, $invoice->amount_due);
+        $this->assertFalse($invoice->isPaid());
+        $this->assertFalse($invoice->isCreditNote());
     }
 
     /**

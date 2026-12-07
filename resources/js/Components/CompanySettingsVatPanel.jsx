@@ -25,8 +25,8 @@ export const VAT_REGIME_SETTINGS_OPTIONS = [
     },
 ];
 
-export default function CompanySettingsVatPanel({ vatRegime = 'small_business_exemption', settingsBasePath }) {
-    const current = vatRegime || 'small_business_exemption';
+export default function CompanySettingsVatPanel({ vatRegime = '', settingsBasePath }) {
+    const current = vatRegime || '';
 
     const selectRegime = (value) => {
         if (value === current) {

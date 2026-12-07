@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\UblInvoiceService;
 use App\Support\CompanyLegalInformation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class CompanyLegalInformationTest extends TestCase
@@ -182,6 +183,38 @@ class CompanyLegalInformationTest extends TestCase
         ])->assertRedirect();
 
         $this->assertSame('Seller BV', $company->fresh()->company_name);
+    }
+
+    public function test_company_settings_page_exposes_legal_fields(): void
+    {
+        [$user, $company] = $this->workspace();
+        $company->update([
+            'legal_name' => 'Seller BV',
+            'legal_form' => 'bv',
+            'enterprise_number' => '0123.456.749',
+            'court_division' => 'RPR Brussel',
+        ]);
+
+        $this->actingAs($user)
+            ->get('/company/settings?section=company')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Company/Settings/Index')
+                ->where('company.legal_name', 'Seller BV')
+                ->where('company.legal_form', 'bv')
+                ->where('company.enterprise_number', '0123.456.749')
+                ->where('company.court_division', 'RPR Brussel')
+                ->where('company.street', $company->street)
+                ->where('company.city', $company->city)
+            );
+    }
+
+    public function test_placeholder_vat_is_not_a_peppol_identifier(): void
+    {
+        $this->assertNull(CompanyLegalInformation::peppolVatIdentifier('VAT123456789'));
+        $this->assertNull(CompanyLegalInformation::peppolVatIdentifier(''));
+        $this->assertSame('BE0123456749', CompanyLegalInformation::peppolVatIdentifier('BE0123456749'));
+        $this->assertSame('NL123456789B01', CompanyLegalInformation::peppolVatIdentifier('NL123456789B01'));
     }
 
     /**

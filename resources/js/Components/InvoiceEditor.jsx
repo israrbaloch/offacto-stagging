@@ -192,6 +192,7 @@ export default function InvoiceEditor({
             email: activeCompany?.email,
         },
         activeCompany?.vat_number || '',
+        { applyPlaceholders: false },
     );
     const sellerLegalLines = companyLegalLines(activeCompany);
     const reminderDefault = defaultReminderMessage || pageReminderMessage || '';

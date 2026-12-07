@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\UblInvoiceService;
 use App\Support\BelgianVatTreatment;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class BelgianVatWordingTest extends TestCase
@@ -127,6 +128,20 @@ class BelgianVatWordingTest extends TestCase
         $html = $this->pdfHtml($invoice);
         $this->assertStringNotContainsString(BelgianVatTreatment::WORDING_REVERSE_CHARGE, $html);
         $this->assertStringNotContainsString(BelgianVatTreatment::WORDING_SMALL_BUSINESS, $html);
+    }
+
+    public function test_unset_vat_regime_is_exposed_as_null_on_settings(): void
+    {
+        [$user, $company] = $this->workspace(['vat_regime' => null]);
+        $this->assertNull($company->fresh()->vat_regime);
+
+        $this->actingAs($user)
+            ->get('/company/settings?section=vat')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Company/Settings/Index')
+                ->where('company.vat_regime', null)
+            );
     }
 
     public function test_article_44_regime_does_not_receive_unverified_wording(): void
