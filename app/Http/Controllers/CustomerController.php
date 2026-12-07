@@ -191,7 +191,7 @@ class CustomerController extends Controller
     {
         $outstanding = 0;
         foreach ($customer->invoices ?? [] as $invoice) {
-            if ($invoice->isDraft() || $invoice->payment_status === Invoice::PAYMENT_PAID) {
+            if ($invoice->isDraft() || $invoice->isPaid()) {
                 continue;
             }
             $outstanding += $invoice->amount_due;

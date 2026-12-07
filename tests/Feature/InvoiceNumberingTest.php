@@ -227,12 +227,16 @@ class InvoiceNumberingTest extends TestCase
             'prefix' => 'INV',
             'next_number' => '7',
         ]);
-        Status::query()->create(['name' => 'Draft', 'for' => 'offers']);
+        $offerDraft = Status::query()->create(['name' => 'Draft', 'for' => 'offers']);
 
         $this->actingAs($this->user)
             ->get(route('offers.create'))
-            ->assertRedirect();
+            ->assertOk();
 
+        $this->assertSame(0, Offer::query()->where('company_id', $this->company->id)->count());
+        $this->assertSame('7', (string) $invoiceSeries->fresh()->next_number);
+
+        $this->postQuote($offerDraft->id);
         $year = now()->format('Y');
         $offer = Offer::query()->where('company_id', $this->company->id)->first();
         $this->assertNotNull($offer);
@@ -249,8 +253,10 @@ class InvoiceNumberingTest extends TestCase
 
         $this->actingAs($this->user)
             ->get(route('offers.create'))
-            ->assertRedirect();
+            ->assertOk();
+        $this->assertSame('7', (string) $invoiceSeries->fresh()->next_number);
 
+        $this->postQuote($offerDraft->id);
         $second = Offer::query()->where('company_id', $this->company->id)->orderByDesc('id')->first();
         $this->assertSame('OFF'.$year.'-0002', $second->offer_number);
         $this->assertSame('7', (string) $invoiceSeries->fresh()->next_number);
@@ -269,11 +275,15 @@ class InvoiceNumberingTest extends TestCase
             'prefix' => 'DOC',
             'next_number' => '4',
         ]);
-        Status::query()->create(['name' => 'Draft', 'for' => 'offers']);
+        $offerDraft = Status::query()->create(['name' => 'Draft', 'for' => 'offers']);
 
         $this->actingAs($this->user)
             ->get(route('offers.create'))
-            ->assertRedirect();
+            ->assertOk();
+        $this->assertSame(0, Offer::query()->where('company_id', $this->company->id)->count());
+        $this->assertSame('4', (string) $series->fresh()->next_number);
+
+        $this->postQuote($offerDraft->id);
 
         $year = now()->format('Y');
         $offer = Offer::query()->where('company_id', $this->company->id)->first();
@@ -370,6 +380,30 @@ class InvoiceNumberingTest extends TestCase
 
         $this->assertSame('2', (string) $invoice->fresh()->next_number);
         $this->assertSame('4', (string) NumberingSeries::query()->where('company_id', $this->company->id)->where('type', 'offers')->value('next_number'));
+    }
+
+    private function postQuote(int $statusId): void
+    {
+        $response = $this->actingAs($this->user)
+            ->from(route('offers.create'))
+            ->post(route('offers.store'), [
+                'from_builder' => true,
+                'customer_id' => $this->customer->id,
+                'status' => $statusId,
+                'offer_date' => now()->toDateString(),
+                'vat_rate' => 21,
+                'quote_template' => 'modern',
+                'on_acceptance_invoice' => 'draft',
+                'items' => [[
+                    'service_id' => $this->service->id,
+                    'description' => 'Line',
+                    'quantity' => 1,
+                    'price' => 100,
+                ]],
+            ]);
+
+        $response->assertSessionHasNoErrors();
+        $response->assertRedirect();
     }
 
     private function series(): NumberingSeries

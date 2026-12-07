@@ -221,10 +221,10 @@ class OfferController extends Controller
                 'notes' => $request->validated()['notes'] ?? null,
                 'payment_terms' => $request->validated()['payment_terms'] ?? null,
                 'vat_rate' => $validated['vat_rate'] ?? null,
-                'quote_template' => $validated['quote_template'] ?? null,
+                'quote_template' => $validated['quote_template'] ?? 'modern',
                 'require_nda_before_open' => $request->boolean('require_nda_before_open'),
                 'mollie_deposit_enabled' => $request->boolean('mollie_deposit_enabled'),
-                'on_acceptance_invoice' => $validated['on_acceptance_invoice'] ?? null,
+                'on_acceptance_invoice' => $validated['on_acceptance_invoice'] ?? 'draft',
                 'email_message' => $validated['email_message'] ?? null,
                 'status' => $validated['status'],
             ]);

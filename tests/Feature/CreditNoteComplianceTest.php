@@ -204,6 +204,75 @@ class CreditNoteComplianceTest extends TestCase
         $this->assertFalse($invoice->isCreditNote());
     }
 
+    public function test_credit_note_refunds_reduce_remaining_credit_without_changing_the_original(): void
+    {
+        [$user, $company, $customer, , $sent] = $this->workspace();
+        $source = $this->issuedInvoice($company, $customer, $sent, 1, 100, 21);
+        $this->actingAs($user)->post(route('invoices.credit-note', $source))->assertRedirect();
+        $credit = Invoice::query()->where('parent_invoice_id', $source->id)->first();
+
+        $this->actingAs($user)
+            ->post(route('invoices.payment', $credit), [
+                'amount' => 50,
+                'payment_date' => now()->toDateString(),
+                'payment_method' => 'bank_transfer',
+                'reference' => 'QA-REFUND-1',
+            ])
+            ->assertRedirect();
+
+        $credit->refresh()->load('payments');
+        $this->assertSame(-121.0, $credit->total);
+        $this->assertSame(50.0, $credit->amount_paid);
+        $this->assertSame(-71.0, $credit->amount_due);
+        $this->assertSame(Invoice::PAYMENT_PARTIAL, $credit->payment_status);
+        $this->assertFalse($credit->isPaid());
+        $this->assertFalse($credit->isOverdue());
+        $this->assertSame(121.0, $source->fresh()->amount_due);
+
+        $this->actingAs($user)
+            ->post(route('invoices.payment', $credit), [
+                'amount' => 71,
+                'payment_date' => now()->toDateString(),
+                'payment_method' => 'bank_transfer',
+                'reference' => 'QA-REFUND-2',
+            ])
+            ->assertRedirect();
+
+        $credit->refresh()->load('payments');
+        $this->assertSame(0.0, $credit->amount_due);
+        $this->assertTrue($credit->isPaid());
+        $this->assertSame(Invoice::PAYMENT_PAID, $credit->payment_status);
+        $this->assertSame(121.0, $source->fresh()->total);
+        $this->assertSame(121.0, $source->fresh()->amount_due);
+    }
+
+    public function test_issued_credit_notes_reduce_customer_outstanding_and_drafts_do_not(): void
+    {
+        [$user, $company, $customer, $draft, $sent] = $this->workspace();
+        $open = $this->issuedInvoice($company, $customer, $sent, 1, 100, 21, number: 'INV2026-0200');
+        $this->actingAs($user)->post(route('invoices.credit-note', $open))->assertRedirect();
+        $draftCredit = Invoice::query()->where('parent_invoice_id', $open->id)->first();
+        $this->assertTrue($draftCredit->isDraft());
+        $this->assertSame(121.0, $open->fresh()->amount_due);
+
+        $draftCredit->update(['status' => $sent->id]);
+        $draftCredit->refresh()->load('items');
+        $this->assertFalse($draftCredit->isDraft());
+        $this->assertSame(-121.0, $draftCredit->amount_due);
+
+        $customer->unsetRelation('invoices');
+        $invoices = $customer->invoices()->with(['items', 'statusRelation', 'payments'])->get();
+        $outstanding = 0;
+        foreach ($invoices as $invoice) {
+            if ($invoice->isDraft() || $invoice->isPaid()) {
+                continue;
+            }
+            $outstanding += $invoice->amount_due;
+        }
+        $this->assertSame(0.0, round($outstanding, 2));
+        $this->assertSame(121.0, $open->fresh()->amount_due);
+    }
+
     /**
      * @return array{0: User, 1: Company, 2: Customer, 3: Status, 4: Status}
      */

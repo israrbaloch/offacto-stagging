@@ -11,7 +11,7 @@ import VoiceNoteField from '../../Components/VoiceNoteField';
 import { DEFAULT_BRAND_PRIMARY, DEFAULT_BRAND_SECONDARY } from '../../lib/brand';
 import { t } from '../../lib/i18n';
 import { wordingFromTreatment } from '../../lib/belgianVat';
-import { companyLegalLines } from '../../lib/companyProfile';
+import { companyLegalLines, publicCompanyProfile } from '../../lib/companyProfile';
 import { money } from '../../lib/utils';
 
 export default function Public({ invoice, token, canAcknowledge }) {
@@ -46,6 +46,18 @@ export default function Public({ invoice, token, canAcknowledge }) {
                 ))}
             </div>
         ) : null;
+
+    const companyProfile = publicCompanyProfile(
+        {
+            name: invoice.company?.name,
+            street: invoice.company?.street,
+            house: invoice.company?.house,
+            postal_code: invoice.company?.postal_code,
+            city: invoice.company?.city,
+            email: invoice.company?.email,
+        },
+        invoice.company?.vat_number || '',
+    );
 
     return (
         <div className="min-h-screen bg-slate-100">
@@ -132,16 +144,9 @@ export default function Public({ invoice, token, canAcknowledge }) {
                             tax: invoice.tax_amount,
                             total: invoice.total,
                         }}
-                        from={{
-                            name: invoice.company?.name,
-                            street: invoice.company?.street,
-                            house: invoice.company?.house,
-                            postal_code: invoice.company?.postal_code,
-                            city: invoice.company?.city,
-                            email: invoice.company?.email,
-                        }}
+                        from={companyProfile.from}
                         legalLines={companyLegalLines(invoice.company)}
-                        fromVatNumber={invoice.company?.vat_number || ''}
+                        fromVatNumber={companyProfile.vat}
                         toVatNumber={invoice.customer?.vat_number || ''}
                         to={{
                             name: invoice.customer?.name,
