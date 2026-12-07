@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Models\Invoice;
+use App\Support\BelgianVatTreatment;
 use App\Support\CompanyLegalInformation;
+use App\Support\CreditNoteCorrection;
 use DOMDocument;
 
 /**
@@ -18,25 +20,25 @@ class UblInvoiceService
      * UBL Namespaces
      */
     private const NS_UBL = 'urn:oasis:names:specification:ubl:schema:xsd:Invoice-2';
+
+    private const NS_CREDIT_NOTE = 'urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2';
     private const NS_CAC = 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2';
     private const NS_CBC = 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2';
-
-    /**
-     * Tax rate (default 21%)
-     */
-    private const TAX_RATE = 21.00;
-    private const TAX_CATEGORY = 'S'; // Standard rate
 
     /**
      * Generate UBL XML for an invoice.
      */
     public function generate(Invoice $invoice): string
     {
+        $invoice->loadMissing(['parentInvoice', 'items.service', 'company.companySetting', 'customer.country', 'offer']);
+        $isCredit = $invoice->isCreditNote();
+
         $dom = new DOMDocument('1.0', 'UTF-8');
         $dom->formatOutput = true;
 
-        // Create root Invoice element
-        $root = $dom->createElementNS(self::NS_UBL, 'Invoice');
+        $rootName = $isCredit ? 'CreditNote' : 'Invoice';
+        $rootNs = $isCredit ? self::NS_CREDIT_NOTE : self::NS_UBL;
+        $root = $dom->createElementNS($rootNs, $rootName);
         $root->setAttribute('xmlns:cac', self::NS_CAC);
         $root->setAttribute('xmlns:cbc', self::NS_CBC);
         $dom->appendChild($root);
@@ -45,36 +47,50 @@ class UblInvoiceService
         $this->addElement($dom, $root, 'cbc:CustomizationID', 'urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0');
         $this->addElement($dom, $root, 'cbc:ProfileID', 'urn:fdc:peppol.eu:2017:poacc:billing:01:1.0');
 
-        // Invoice Header
-        $this->addElement($dom, $root, 'cbc:ID', $invoice->invoice_number ?? 'INV-' . $invoice->id);
+        $documentId = $invoice->invoice_number ?? ($isCredit ? 'CRN-' : 'INV-').$invoice->id;
+        $this->addElement($dom, $root, 'cbc:ID', $documentId);
         $this->addElement($dom, $root, 'cbc:IssueDate', $invoice->invoice_date ? $invoice->invoice_date->format('Y-m-d') : now()->format('Y-m-d'));
         
-        if ($invoice->due_date) {
+        if ($invoice->due_date && ! $isCredit) {
             $this->addElement($dom, $root, 'cbc:DueDate', $invoice->due_date->format('Y-m-d'));
         }
 
-        // Invoice Type Code (380 = Commercial invoice)
-        $this->addElement($dom, $root, 'cbc:InvoiceTypeCode', '380');
+        $this->addElement($dom, $root, $isCredit ? 'cbc:CreditNoteTypeCode' : 'cbc:InvoiceTypeCode', $isCredit ? '381' : '380');
+
+        $originalRef = CreditNoteCorrection::originalReference($invoice);
+        if ($originalRef) {
+            $this->addElement($dom, $root, 'cbc:Note', 'Credit note for invoice '.$originalRef);
+        }
+
+        $vatDecision = BelgianVatTreatment::forInvoice($invoice);
+        if (filled($vatDecision['wording'])) {
+            $this->addElement($dom, $root, 'cbc:Note', $vatDecision['wording']);
+        }
 
         // Note with IP Transfer terms (if set)
         if ($invoice->hasIpTransfer()) {
             $this->addElement($dom, $root, 'cbc:Note', 'IP/Copyright Terms: ' . $invoice->ip_transfer_text);
         }
 
-        // Document currency
         $this->addElement($dom, $root, 'cbc:DocumentCurrencyCode', 'EUR');
 
-        // Invoice Period (optional)
-        $invoicePeriod = $dom->createElement('cac:InvoicePeriod');
-        $this->addElement($dom, $invoicePeriod, 'cbc:StartDate', $invoice->invoice_date ? $invoice->invoice_date->format('Y-m-d') : now()->format('Y-m-d'));
-        $this->addElement($dom, $invoicePeriod, 'cbc:EndDate', $invoice->due_date ? $invoice->due_date->format('Y-m-d') : now()->addDays(30)->format('Y-m-d'));
-        $root->appendChild($invoicePeriod);
+        $issueDate = $invoice->invoice_date?->format('Y-m-d');
+        $dueDate = $invoice->due_date?->format('Y-m-d');
+        if ($issueDate && $dueDate && $dueDate >= $issueDate) {
+            $invoicePeriod = $dom->createElement('cac:InvoicePeriod');
+            $this->addElement($dom, $invoicePeriod, 'cbc:StartDate', $issueDate);
+            $this->addElement($dom, $invoicePeriod, 'cbc:EndDate', $dueDate);
+            $root->appendChild($invoicePeriod);
+        }
 
-        // Order Reference (if from offer)
         if ($invoice->offer) {
             $orderReference = $dom->createElement('cac:OrderReference');
-            $this->addElement($dom, $orderReference, 'cbc:ID', $invoice->offer->offer_number ?? 'OFF-' . $invoice->offer_id);
+            $this->addElement($dom, $orderReference, 'cbc:ID', $invoice->offer->offer_number ?? 'OFF-'.$invoice->offer_id);
             $root->appendChild($orderReference);
+        }
+
+        if ($isCredit) {
+            $this->addBillingReference($dom, $root, $invoice);
         }
 
         // Accounting Supplier Party (Seller)
@@ -111,13 +127,15 @@ class UblInvoiceService
      */
     private function addElement(DOMDocument $dom, \DOMNode $parent, string $name, string $value, array $attributes = []): \DOMElement
     {
-        $element = $dom->createElement($name, htmlspecialchars($value, ENT_XML1, 'UTF-8'));
-        
+        $element = $dom->createElement($name);
+        $element->appendChild($dom->createTextNode($value));
+
         foreach ($attributes as $attrName => $attrValue) {
             $element->setAttribute($attrName, $attrValue);
         }
-        
+
         $parent->appendChild($element);
+
         return $element;
     }
 
@@ -135,17 +153,24 @@ class UblInvoiceService
         $supplierParty = $dom->createElement('cac:AccountingSupplierParty');
         $party = $dom->createElement('cac:Party');
 
-        // Endpoint ID (e.g., VAT number for Peppol)
-        if ($company->vat_number) {
-            $endpointID = $dom->createElement('cbc:EndpointID', $company->vat_number);
+        $enterpriseDigits = CompanyLegalInformation::enterpriseNumberDigits($company);
+        $vatNumber = CompanyLegalInformation::vatNumber($company);
+        if ($enterpriseDigits) {
+            $endpointID = $this->addElement($dom, $party, 'cbc:EndpointID', $enterpriseDigits);
+            $endpointID->setAttribute('schemeID', '0208');
+        } elseif ($vatNumber) {
+            $endpointID = $this->addElement($dom, $party, 'cbc:EndpointID', $vatNumber);
             $endpointID->setAttribute('schemeID', '9925');
-            $party->appendChild($endpointID);
         }
 
-        // Party Identification
-        if ($company->vat_number) {
+        if ($enterpriseDigits) {
             $partyIdentification = $dom->createElement('cac:PartyIdentification');
-            $this->addElement($dom, $partyIdentification, 'cbc:ID', $company->vat_number);
+            $id = $this->addElement($dom, $partyIdentification, 'cbc:ID', $enterpriseDigits);
+            $id->setAttribute('schemeID', '0208');
+            $party->appendChild($partyIdentification);
+        } elseif ($vatNumber) {
+            $partyIdentification = $dom->createElement('cac:PartyIdentification');
+            $this->addElement($dom, $partyIdentification, 'cbc:ID', $vatNumber);
             $party->appendChild($partyIdentification);
         }
 
@@ -171,9 +196,9 @@ class UblInvoiceService
         $party->appendChild($postalAddress);
 
         // Party Tax Scheme
-        if ($company->vat_number) {
+        if ($vatNumber) {
             $partyTaxScheme = $dom->createElement('cac:PartyTaxScheme');
-            $this->addElement($dom, $partyTaxScheme, 'cbc:CompanyID', $company->vat_number);
+            $this->addElement($dom, $partyTaxScheme, 'cbc:CompanyID', $vatNumber);
             $taxScheme = $dom->createElement('cac:TaxScheme');
             $this->addElement($dom, $taxScheme, 'cbc:ID', 'VAT');
             $partyTaxScheme->appendChild($taxScheme);
@@ -183,9 +208,13 @@ class UblInvoiceService
         // Party Legal Entity
         $partyLegalEntity = $dom->createElement('cac:PartyLegalEntity');
         $this->addElement($dom, $partyLegalEntity, 'cbc:RegistrationName', $legalName);
-        $companyId = $enterpriseNumber ?: ($companySetting?->registration_number ?? null);
-        if (filled($companyId)) {
-            $this->addElement($dom, $partyLegalEntity, 'cbc:CompanyID', (string) $companyId);
+        if ($enterpriseDigits) {
+            $legalId = $this->addElement($dom, $partyLegalEntity, 'cbc:CompanyID', $enterpriseDigits);
+            $legalId->setAttribute('schemeID', '0208');
+        } elseif (filled($enterpriseNumber)) {
+            $this->addElement($dom, $partyLegalEntity, 'cbc:CompanyID', $enterpriseNumber);
+        } elseif (filled($companySetting?->registration_number)) {
+            $this->addElement($dom, $partyLegalEntity, 'cbc:CompanyID', (string) $companySetting->registration_number);
         }
         if ($legalForm) {
             $this->addElement($dom, $partyLegalEntity, 'cbc:CompanyLegalForm', $legalForm);
@@ -198,15 +227,16 @@ class UblInvoiceService
         }
         $party->appendChild($partyLegalEntity);
 
-        // Contact
-        $contact = $dom->createElement('cac:Contact');
-        if ($company->email) {
-            $this->addElement($dom, $contact, 'cbc:ElectronicMail', $company->email);
+        if ($company->email || $company->phone) {
+            $contact = $dom->createElement('cac:Contact');
+            if ($company->email) {
+                $this->addElement($dom, $contact, 'cbc:ElectronicMail', $company->email);
+            }
+            if ($company->phone) {
+                $this->addElement($dom, $contact, 'cbc:Telephone', $company->phone);
+            }
+            $party->appendChild($contact);
         }
-        if ($company->phone) {
-            $this->addElement($dom, $contact, 'cbc:Telephone', $company->phone);
-        }
-        $party->appendChild($contact);
 
         $supplierParty->appendChild($party);
         $root->appendChild($supplierParty);
@@ -218,21 +248,22 @@ class UblInvoiceService
     private function addCustomerParty(DOMDocument $dom, \DOMNode $root, Invoice $invoice): void
     {
         $customer = $invoice->customer;
+        $customer->loadMissing('country');
+        $customerCountry = strtoupper(trim((string) ($customer->country?->code ?? '')));
+        $customerVat = trim((string) ($customer->vat_number ?? ''));
 
         $customerParty = $dom->createElement('cac:AccountingCustomerParty');
         $party = $dom->createElement('cac:Party');
 
-        // Endpoint ID
-        if ($customer->vat_number) {
-            $endpointID = $dom->createElement('cbc:EndpointID', $customer->vat_number);
-            $endpointID->setAttribute('schemeID', '9925');
-            $party->appendChild($endpointID);
+        $buyerScheme = $this->electronicAddressScheme($customerCountry, $customerVat);
+        if ($customerVat !== '' && $buyerScheme) {
+            $endpointID = $this->addElement($dom, $party, 'cbc:EndpointID', $customerVat);
+            $endpointID->setAttribute('schemeID', $buyerScheme);
         }
 
-        // Party Identification
-        if ($customer->vat_number) {
+        if ($customerVat !== '') {
             $partyIdentification = $dom->createElement('cac:PartyIdentification');
-            $this->addElement($dom, $partyIdentification, 'cbc:ID', $customer->vat_number);
+            $this->addElement($dom, $partyIdentification, 'cbc:ID', $customerVat);
             $party->appendChild($partyIdentification);
         }
 
@@ -253,9 +284,11 @@ class UblInvoiceService
         if ($customer->postal_code) {
             $this->addElement($dom, $postalAddress, 'cbc:PostalZone', $customer->postal_code);
         }
-        $country = $dom->createElement('cac:Country');
-        $this->addElement($dom, $country, 'cbc:IdentificationCode', 'NL');
-        $postalAddress->appendChild($country);
+        if ($customerCountry !== '') {
+            $country = $dom->createElement('cac:Country');
+            $this->addElement($dom, $country, 'cbc:IdentificationCode', $customerCountry);
+            $postalAddress->appendChild($country);
+        }
         $party->appendChild($postalAddress);
 
         // Party Tax Scheme
@@ -332,23 +365,22 @@ class UblInvoiceService
         $taxTotal = $dom->createElement('cac:TaxTotal');
         
         // Total tax amount
-        $taxAmount = $this->addElement($dom, $taxTotal, 'cbc:TaxAmount', number_format($invoice->tax_amount, 2, '.', ''));
+        $taxAmount = $this->addElement($dom, $taxTotal, 'cbc:TaxAmount', $this->ublAmount($invoice, $invoice->tax_amount));
         $taxAmount->setAttribute('currencyID', 'EUR');
 
         // Tax subtotal (breakdown by tax category)
         $taxSubtotal = $dom->createElement('cac:TaxSubtotal');
         
-        $taxableAmount = $this->addElement($dom, $taxSubtotal, 'cbc:TaxableAmount', number_format($invoice->subtotal, 2, '.', ''));
+        $taxableAmount = $this->addElement($dom, $taxSubtotal, 'cbc:TaxableAmount', $this->ublAmount($invoice, $invoice->subtotal));
         $taxableAmount->setAttribute('currencyID', 'EUR');
         
-        $subtotalTaxAmount = $this->addElement($dom, $taxSubtotal, 'cbc:TaxAmount', number_format($invoice->tax_amount, 2, '.', ''));
+        $subtotalTaxAmount = $this->addElement($dom, $taxSubtotal, 'cbc:TaxAmount', $this->ublAmount($invoice, $invoice->tax_amount));
         $subtotalTaxAmount->setAttribute('currencyID', 'EUR');
 
-        // Tax Category
+        $vatDecision = BelgianVatTreatment::forInvoice($invoice);
         $taxCategory = $dom->createElement('cac:TaxCategory');
-        $this->addElement($dom, $taxCategory, 'cbc:ID', self::TAX_CATEGORY);
-        $this->addElement($dom, $taxCategory, 'cbc:Percent', number_format(self::TAX_RATE, 2, '.', ''));
-        
+        $this->appendTaxCategory($dom, $taxCategory, $invoice, $vatDecision);
+
         $taxScheme = $dom->createElement('cac:TaxScheme');
         $this->addElement($dom, $taxScheme, 'cbc:ID', 'VAT');
         $taxCategory->appendChild($taxScheme);
@@ -366,23 +398,25 @@ class UblInvoiceService
         $legalMonetaryTotal = $dom->createElement('cac:LegalMonetaryTotal');
 
         // Line Extension Amount (sum of line totals without tax)
-        $lineExtension = $this->addElement($dom, $legalMonetaryTotal, 'cbc:LineExtensionAmount', number_format($invoice->subtotal, 2, '.', ''));
+        $lineExtension = $this->addElement($dom, $legalMonetaryTotal, 'cbc:LineExtensionAmount', $this->ublAmount($invoice, $invoice->subtotal));
         $lineExtension->setAttribute('currencyID', 'EUR');
 
         // Tax Exclusive Amount
-        $taxExclusive = $this->addElement($dom, $legalMonetaryTotal, 'cbc:TaxExclusiveAmount', number_format($invoice->subtotal, 2, '.', ''));
+        $taxExclusive = $this->addElement($dom, $legalMonetaryTotal, 'cbc:TaxExclusiveAmount', $this->ublAmount($invoice, $invoice->subtotal));
         $taxExclusive->setAttribute('currencyID', 'EUR');
 
         // Tax Inclusive Amount
-        $taxInclusive = $this->addElement($dom, $legalMonetaryTotal, 'cbc:TaxInclusiveAmount', number_format($invoice->total, 2, '.', ''));
+        $taxInclusive = $this->addElement($dom, $legalMonetaryTotal, 'cbc:TaxInclusiveAmount', $this->ublAmount($invoice, $invoice->total));
         $taxInclusive->setAttribute('currencyID', 'EUR');
 
         // Prepaid Amount (already paid)
-        $prepaid = $this->addElement($dom, $legalMonetaryTotal, 'cbc:PrepaidAmount', number_format($invoice->amount_paid, 2, '.', ''));
+        $prepaid = $this->addElement($dom, $legalMonetaryTotal, 'cbc:PrepaidAmount', $this->ublAmount($invoice, $invoice->amount_paid));
         $prepaid->setAttribute('currencyID', 'EUR');
 
-        // Payable Amount (remaining due)
-        $payable = $this->addElement($dom, $legalMonetaryTotal, 'cbc:PayableAmount', number_format($invoice->amount_due, 2, '.', ''));
+        $payableValue = $invoice->isCreditNote()
+            ? abs((float) $invoice->total) - abs((float) $invoice->amount_paid)
+            : (float) $invoice->amount_due;
+        $payable = $this->addElement($dom, $legalMonetaryTotal, 'cbc:PayableAmount', number_format($payableValue, 2, '.', ''));
         $payable->setAttribute('currencyID', 'EUR');
 
         $root->appendChild($legalMonetaryTotal);
@@ -394,19 +428,20 @@ class UblInvoiceService
     private function addInvoiceLines(DOMDocument $dom, \DOMNode $root, Invoice $invoice): void
     {
         $lineNumber = 1;
+        $isCredit = $invoice->isCreditNote();
 
         foreach ($invoice->items as $item) {
-            $invoiceLine = $dom->createElement('cac:InvoiceLine');
+            $invoiceLine = $dom->createElement($isCredit ? 'cac:CreditNoteLine' : 'cac:InvoiceLine');
 
             // Line ID
             $this->addElement($dom, $invoiceLine, 'cbc:ID', (string)$lineNumber);
 
-            // Invoiced Quantity
-            $quantity = $this->addElement($dom, $invoiceLine, 'cbc:InvoicedQuantity', (string)$item->quantity);
+            $qtyName = $isCredit ? 'cbc:CreditedQuantity' : 'cbc:InvoicedQuantity';
+            $quantity = $this->addElement($dom, $invoiceLine, $qtyName, $this->ublQuantity($item->quantity, $isCredit));
             $quantity->setAttribute('unitCode', 'C62'); // Unit (piece)
 
             // Line Extension Amount (line total without tax)
-            $lineTotal = $this->addElement($dom, $invoiceLine, 'cbc:LineExtensionAmount', number_format($item->total, 2, '.', ''));
+            $lineTotal = $this->addElement($dom, $invoiceLine, 'cbc:LineExtensionAmount', $this->ublAmount($invoice, $item->total));
             $lineTotal->setAttribute('currencyID', 'EUR');
 
             // Item
@@ -421,9 +456,9 @@ class UblInvoiceService
             $this->addElement($dom, $itemElement, 'cbc:Name', $item->service->name ?? 'Service');
 
             // Classified Tax Category
+            $vatDecision = BelgianVatTreatment::forInvoice($invoice);
             $classifiedTaxCategory = $dom->createElement('cac:ClassifiedTaxCategory');
-            $this->addElement($dom, $classifiedTaxCategory, 'cbc:ID', self::TAX_CATEGORY);
-            $this->addElement($dom, $classifiedTaxCategory, 'cbc:Percent', number_format(self::TAX_RATE, 2, '.', ''));
+            $this->appendTaxCategory($dom, $classifiedTaxCategory, $invoice, $vatDecision);
             $taxScheme = $dom->createElement('cac:TaxScheme');
             $this->addElement($dom, $taxScheme, 'cbc:ID', 'VAT');
             $classifiedTaxCategory->appendChild($taxScheme);
@@ -440,5 +475,78 @@ class UblInvoiceService
             $root->appendChild($invoiceLine);
             $lineNumber++;
         }
+    }
+
+    private function addBillingReference(DOMDocument $dom, \DOMNode $root, Invoice $invoice): void
+    {
+        $parent = $invoice->parentInvoice;
+        if (! $parent) {
+            return;
+        }
+
+        $billingReference = $dom->createElement('cac:BillingReference');
+        $invoiceReference = $dom->createElement('cac:InvoiceDocumentReference');
+        $this->addElement($dom, $invoiceReference, 'cbc:ID', $parent->invoice_number ?: ('#'.$parent->id));
+        if ($parent->invoice_date) {
+            $this->addElement($dom, $invoiceReference, 'cbc:IssueDate', $parent->invoice_date->format('Y-m-d'));
+        }
+        $billingReference->appendChild($invoiceReference);
+        $root->appendChild($billingReference);
+    }
+
+    private function ublAmount(Invoice $invoice, mixed $amount): string
+    {
+        $value = (float) $amount;
+        if ($invoice->isCreditNote()) {
+            $value = abs($value);
+        }
+
+        return number_format($value, 2, '.', '');
+    }
+
+    private function ublQuantity(mixed $quantity, bool $isCredit): string
+    {
+        $value = (float) $quantity;
+        if ($isCredit) {
+            $value = abs($value);
+        }
+
+        return (string) $value;
+    }
+
+    /**
+     * @param  array{ubl_category: string, wording: ?string, ubl_exemption_code: ?string}  $vatDecision
+     */
+    private function appendTaxCategory(DOMDocument $dom, \DOMElement $taxCategory, Invoice $invoice, array $vatDecision): void
+    {
+        $this->addElement($dom, $taxCategory, 'cbc:ID', $vatDecision['ubl_category']);
+        $this->addElement($dom, $taxCategory, 'cbc:Percent', number_format($invoice->appliedVatRate(), 2, '.', ''));
+        if (filled($vatDecision['ubl_exemption_code'])) {
+            $this->addElement($dom, $taxCategory, 'cbc:TaxExemptionReasonCode', (string) $vatDecision['ubl_exemption_code']);
+        }
+        if (filled($vatDecision['wording'])) {
+            $this->addElement($dom, $taxCategory, 'cbc:TaxExemptionReason', (string) $vatDecision['wording']);
+        }
+    }
+
+    /**
+     * CEF Electronic Address Scheme codes for VAT numbers (EAS code list).
+     * Unknown countries are left unmapped rather than guessed.
+     */
+    private function electronicAddressScheme(string $country, string $vatNumber): ?string
+    {
+        $country = strtoupper($country);
+        if ($country === '' && preg_match('/^([A-Z]{2})/', strtoupper($vatNumber), $match)) {
+            $country = $match[1];
+        }
+
+        return match ($country) {
+            'BE' => '9925',
+            'NL' => '9944',
+            'FR' => '9930',
+            'DE' => '9933',
+            'LU' => '9938',
+            default => null,
+        };
     }
 }

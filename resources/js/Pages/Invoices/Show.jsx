@@ -9,6 +9,7 @@ import SendInvoiceModal from '../../Components/SendInvoiceModal';
 import AuthenticatedLayout from '../../Layouts/AuthenticatedLayout';
 import { useUi } from '../../context/UiContext';
 import { t } from '../../lib/i18n';
+import { wordingFromTreatment } from '../../lib/belgianVat';
 import { companyLegalLines } from '../../lib/companyProfile';
 import { customerName, formatDate, money } from '../../lib/utils';
 
@@ -189,6 +190,8 @@ export default function Show({
                     dueDate={invoice.due_date}
                     offerNumber={invoice.offer?.offer_number}
                     documentType={invoice.parent_invoice_id ? 'credit' : 'invoice'}
+                    vatRate={invoice.vat_rate ?? 21}
+                    vatWording={wordingFromTreatment(invoice.vat_treatment)}
                     showMollieLink={Boolean(mollieConfigured && invoice.mollie_checkout_url)}
                     legalLines={companyLegalLines(company)}
                     fromVatNumber={company.vat_number || ''}

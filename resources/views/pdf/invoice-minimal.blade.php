@@ -12,11 +12,12 @@
     $toName = $customer?->org_name ?: trim(($customer?->first_name.' '.$customer?->surname)) ?: 'Client';
     $fromLine = trim(($company?->street ?? '').' '.($company?->house ?? ''));
     $fromCity = trim(($company?->postal_code ?? '').' '.($company?->city ?? ''));
-    $vatRate = $vatRate ?? 21;
+    $vatRate = $vatRate ?? $invoice->appliedVatRate();
     $subtotal = $invoice->subtotal;
     $tax = $invoice->tax_amount;
     $total = $invoice->total;
-    $isCredit = filled($invoice->parent_invoice_id);
+    $isCredit = $invoice->isCreditNote();
+    $originalReference = \App\Support\CreditNoteCorrection::originalReference($invoice);
     $sign = $isCredit ? -1 : 1;
     $logo = CompanyBranding::pdfLogoOrDefault($settings);
     $fmt = fn ($d) => $d ? $d->format('d/m/Y') : '—';
@@ -27,7 +28,7 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <title>Invoice {{ $invoice->invoice_number }}</title>
+    <title>{{ $isCredit ? 'Credit note' : 'Invoice' }} {{ $invoice->invoice_number }}</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 10pt; color: #1A1F3C; line-height: 1.45; }
@@ -77,6 +78,7 @@
                         <div class="muted">
                             {{ $invoice->invoice_number }}<br>
                             {{ $fmt($invoice->invoice_date) }}
+                            @if($originalReference)<br>Original invoice: {{ $originalReference }}@endif
                         </div>
                     </td>
                 </tr>
@@ -100,6 +102,7 @@
                     <div class="muted">
                         {{ $invoice->invoice_number }}<br>
                         {{ $fmt($invoice->invoice_date) }}
+                        @if($originalReference)<br>Original invoice: {{ $originalReference }}@endif
                     </div>
                 </td>
             </tr>
@@ -141,6 +144,8 @@
             <tr class="due"><td>{{ $isCredit ? 'To refund' : 'Amount due' }}</td><td>{{ number_format($sign * $total, 2, ',', ' ') }} €</td></tr>
         </table>
     </div>
+
+    @include('partials.invoice-vat-wording', ['invoice' => $invoice, 'vatWording' => $vatWording ?? null])
 
     @include('partials.invoice-payment')
 </div>

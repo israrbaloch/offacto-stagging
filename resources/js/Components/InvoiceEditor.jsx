@@ -13,6 +13,7 @@ import AuthenticatedLayout from '../Layouts/AuthenticatedLayout';
 import { useUi } from '../context/UiContext';
 import { t } from '../lib/i18n';
 import { belgianStructuredReference } from '../lib/belgianPayment';
+import { invoiceVatNotice } from '../lib/belgianVat';
 import { companyLegalLines, publicCompanyProfile } from '../lib/companyProfile';
 import { lookupPeppolParticipant } from '../lib/peppolLookup';
 import { calendarDate, customerName, formatDate, money, optionsFromMap } from '../lib/utils';
@@ -262,7 +263,13 @@ export default function InvoiceEditor({
             status: form.data.status,
             ip_transfer_type: form.data.ip_transfer_type || null,
             email_message: emailMessage,
-            vat_rate: intraEu ? 0 : Number(documentVat),
+            vat_rate: invoiceVatNotice({
+                vatRegime: activeCompany?.vat_regime,
+                customerVat: customersData.find((item) => String(item.id) === String(form.data.customer_id))?.vat_number,
+                countryCode: customersData.find((item) => String(item.id) === String(form.data.customer_id))?.country_code,
+            }).forcesZero
+                ? 0
+                : Number(documentVat),
             time_entry_ids: timeEntryIds,
             is_recurring: recurringDraft,
             recurring_interval: recurringDraft ? recurringInterval : null,
@@ -368,11 +375,13 @@ export default function InvoiceEditor({
         };
     }, [selectedCustomer?.vat_number, selectedCustomer?.country_code]);
 
-    const intraEu =
-        selectedCustomer?.vat_number &&
-        selectedCustomer?.country_code &&
-        String(selectedCustomer.country_code).toUpperCase() !== 'BE';
-    const effectiveVat = intraEu ? 0 : Number(documentVat);
+    const vatNotice = invoiceVatNotice({
+        vatRegime: activeCompany?.vat_regime,
+        customerVat: selectedCustomer?.vat_number,
+        countryCode: selectedCustomer?.country_code,
+    });
+    const vatLocked = vatNotice.forcesZero;
+    const effectiveVat = vatLocked ? 0 : Number(documentVat);
 
     const autoAttachments = useMemo(() => {
         const legal = legalDocuments
@@ -932,10 +941,10 @@ export default function InvoiceEditor({
                                         <input className="offacto-brief-inp" readOnly value="—" />
                                     </label>
                                 </div>
-                                {intraEu ? (
+                                {vatNotice.wording ? (
                                     <div className="offacto-invoice-note">
                                         <Icon name="globe" />
-                                        <div>{t('invoices.intra_eu_note', { country: selectedCustomer.country_code })}</div>
+                                        <div>{vatNotice.wording}</div>
                                     </div>
                                 ) : null}
                             </div>
@@ -974,7 +983,7 @@ export default function InvoiceEditor({
                                     services={servicesData}
                                     vatRate={effectiveVat}
                                     onVatRateChange={setDocumentVat}
-                                    vatLocked={Boolean(intraEu)}
+                                    vatLocked={vatLocked}
                                     error={form.errors.items}
                                     variant="builder"
                                     invoiceStyle
@@ -1102,7 +1111,8 @@ export default function InvoiceEditor({
                                     dueDate={form.data.due_date}
                                     offerNumber={invoice?.offer?.offer_number}
                                     documentType={previewDocumentType}
-                                    intraEu={intraEu}
+                                    intraEu={vatNotice.treatment === 'reverse_charge'}
+                                    vatWording={vatNotice.wording}
                                     attachments={previewAttachments}
                                     showMollieLink={molliePaymentToggle && mollieConfigured}
                                     iban={activeCompany?.iban || ''}
@@ -1128,7 +1138,7 @@ export default function InvoiceEditor({
                                     copyrightLabel={copyrightLabel}
                                     vatRate={effectiveVat}
                                     onVatRateChange={setDocumentVat}
-                                    vatLocked={Boolean(intraEu)}
+                                    vatLocked={vatLocked}
                                     theme={activeCompany?.theme}
                                     logoUrl={activeCompany?.invoice_logo_url}
                                 />

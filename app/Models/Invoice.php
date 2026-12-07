@@ -45,6 +45,7 @@ class Invoice extends Model
         'due_date',
         'payment_term',
         'vat_rate',
+        'vat_treatment',
         'intro',
         'desc',
         'attachment',
@@ -107,6 +108,30 @@ class Invoice extends Model
                 $invoice->share_token = Str::random(40);
             }
         });
+
+        static::updating(function (Invoice $invoice) {
+            $originalNumber = $invoice->getOriginal('invoice_number');
+            if (filled($originalNumber) && $invoice->isDirty('invoice_number')) {
+                throw new \RuntimeException('Issued invoice numbers cannot be changed.');
+            }
+
+            $originalParent = $invoice->getOriginal('parent_invoice_id');
+            if (filled($originalParent) && $invoice->isDirty('parent_invoice_id')) {
+                throw new \RuntimeException('A credit note cannot be detached from its original invoice.');
+            }
+        });
+
+        static::deleting(function (Invoice $invoice) {
+            $invoice->loadMissing('statusRelation');
+            if (! $invoice->isDraft()) {
+                throw new \RuntimeException('Only draft invoices can be deleted. Issued invoices must be corrected with a credit note.');
+            }
+        });
+    }
+
+    public function isFinalized(): bool
+    {
+        return ! $this->isDraft();
     }
 
     public function publicUrl(): string
@@ -132,6 +157,11 @@ class Invoice extends Model
     public function parentInvoice()
     {
         return $this->belongsTo(self::class, 'parent_invoice_id');
+    }
+
+    public function creditNotes()
+    {
+        return $this->hasMany(self::class, 'parent_invoice_id');
     }
 
     /**
@@ -195,6 +225,11 @@ class Invoice extends Model
      */
     public function appliedVatRate(): float
     {
+        $treatment = (string) ($this->vat_treatment ?? '');
+        if (in_array($treatment, ['reverse_charge', 'small_business_exemption'], true)) {
+            return 0.0;
+        }
+
         if ($this->vat_rate !== null) {
             return (float) $this->vat_rate;
         }

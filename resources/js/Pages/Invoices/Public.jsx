@@ -10,6 +10,7 @@ import SignatureField from '../../Components/SignatureField';
 import VoiceNoteField from '../../Components/VoiceNoteField';
 import { DEFAULT_BRAND_PRIMARY, DEFAULT_BRAND_SECONDARY } from '../../lib/brand';
 import { t } from '../../lib/i18n';
+import { wordingFromTreatment } from '../../lib/belgianVat';
 import { companyLegalLines } from '../../lib/companyProfile';
 import { money } from '../../lib/utils';
 
@@ -119,6 +120,8 @@ export default function Public({ invoice, token, canAcknowledge }) {
                         number={invoice.invoice_number}
                         date={invoice.invoice_date}
                         dueDate={invoice.due_date}
+                        vatRate={invoice.vat_rate ?? 21}
+                        vatWording={wordingFromTreatment(invoice.vat_treatment)}
                         showMollieLink={Boolean(invoice.mollie_checkout_url)}
                         mollieUrl={invoice.mollie_checkout_url || ''}
                         iban={invoice.company?.iban || ''}

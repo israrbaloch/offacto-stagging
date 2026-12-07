@@ -3,8 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Invoice;
-use App\Models\SiteSetting;
 use App\Support\BelgianPaymentReference;
+use App\Support\BelgianVatTreatment;
 use App\Support\CompanyDocumentTemplate;
 use App\Support\CompanyLegalInformation;
 use App\Support\OfferSignature;
@@ -22,7 +22,7 @@ class PublicInvoiceController extends Controller
     public function show(string $token): InertiaResponse
     {
         $invoice = Invoice::where('share_token', $token)
-            ->with(['customer', 'items.service', 'company.companySetting', 'statusRelation', 'blocks'])
+            ->with(['customer', 'items.service', 'company.companySetting', 'statusRelation', 'blocks', 'parentInvoice'])
             ->firstOrFail();
 
         $status = strtolower((string) $invoice->statusRelation?->name);
@@ -99,7 +99,8 @@ class PublicInvoiceController extends Controller
 
         return Pdf::loadView($template['view'], [
             'invoice' => $invoice,
-            'vatRate' => SiteSetting::getInteger('default_vat_rate', 21),
+            'vatRate' => $invoice->appliedVatRate(),
+            'vatWording' => BelgianVatTreatment::wording($invoice),
             'layout' => $template['layout'],
         ])->setPaper('a4');
     }
@@ -107,7 +108,7 @@ class PublicInvoiceController extends Controller
     private function invoiceForPdf(string $token): Invoice
     {
         return Invoice::where('share_token', $token)
-            ->with(['customer', 'items.service', 'company.companySetting', 'statusRelation', 'blocks', 'offer'])
+            ->with(['customer', 'items.service', 'company.companySetting', 'statusRelation', 'blocks', 'offer', 'parentInvoice'])
             ->firstOrFail();
     }
 
@@ -132,6 +133,10 @@ class PublicInvoiceController extends Controller
             'total' => $invoice->total,
             'subtotal' => $invoice->subtotal,
             'tax_amount' => $invoice->tax_amount,
+            'vat_rate' => $invoice->appliedVatRate(),
+            'vat_treatment' => $invoice->vat_treatment,
+            'parent_invoice_id' => $invoice->parent_invoice_id,
+            'original_invoice_number' => \App\Support\CreditNoteCorrection::originalReference($invoice),
             'customer_acknowledged_at' => $invoice->customer_acknowledged_at?->toIso8601String(),
             'mollie_checkout_url' => $invoice->mollie_checkout_url,
             'company' => [

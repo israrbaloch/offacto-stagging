@@ -25,6 +25,7 @@ export default function InvoicePreviewModern({
     logoUrl,
     documentType = 'invoice',
     intraEu = false,
+    vatWording = '',
     iban = '',
     structuredReference = '',
     showMollieLink = false,
@@ -41,9 +42,10 @@ export default function InvoicePreviewModern({
     const priced = visiblePreviewLines(items);
     const calcSubtotal = subtotalFromLines(priced);
     const subtotal = totalsOverride?.subtotal ?? calcSubtotal;
-    const vat = totalsOverride?.tax ?? (intraEu ? 0 : vatAmount(calcSubtotal, vatRate));
+    const notice = vatWording || (intraEu ? t('invoices.reverse_charge_short') : '');
+    const vat = totalsOverride?.tax ?? (notice ? 0 : vatAmount(calcSubtotal, vatRate));
     const total = totalsOverride?.total ?? totalAmount(subtotal, vat);
-    const amountDue = intraEu ? subtotal : total;
+    const amountDue = notice ? subtotal : total;
 
     const title =
         documentType === 'quote'
@@ -156,7 +158,7 @@ export default function InvoicePreviewModern({
                         <span>
                             {t('invoices.vat')} ({vatRate}%)
                         </span>
-                        <span>{money(sign * (intraEu ? 0 : vat))}</span>
+                        <span>{money(sign * (notice ? 0 : vat))}</span>
                     </div>
                     <div className="row total">
                         <span>{isCredit ? t('invoices.preview_to_refund') : t('invoices.preview_amount_due')}</span>
@@ -164,6 +166,8 @@ export default function InvoicePreviewModern({
                     </div>
                 </div>
             </div>
+
+            {notice ? <div className="offacto-demo-paper-rc">{notice}</div> : null}
 
             {!isCredit && documentType === 'invoice' ? (
                 <InvoicePaymentBlock

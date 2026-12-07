@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Invoice;
 use App\Support\CompanyIntegrations;
+use App\Support\PeppolBisBillingValidator;
 use Illuminate\Support\Facades\Http;
 
 class PeppolSendService
@@ -30,6 +31,7 @@ class PeppolSendService
         }
 
         $ubl = (new UblInvoiceService())->generate($invoice);
+        app(PeppolBisBillingValidator::class)->assertValid($ubl, $invoice);
 
         $response = Http::withToken($token)
             ->acceptJson()

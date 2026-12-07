@@ -23,6 +23,8 @@ use App\Models\TimeEntry;
 use App\Services\NumberingSeriesService;
 use App\Services\TimeEntryInvoicingService;
 use App\Support\CommunicationDeliveryLogger;
+use App\Support\BelgianVatTreatment;
+use App\Support\CreditNoteCorrection;
 use App\Support\CompanyAccess;
 use App\Support\InvoiceMessage;
 use App\Support\InvoiceReminderMessage;
@@ -346,6 +348,8 @@ class InvoiceController extends Controller
             $recurring = $request->boolean('is_recurring');
             $interval = $validated['recurring_interval'] ?? 'monthly';
 
+            $vat = $this->vatPersistAttributes($activeCompany, $validated);
+
             $invoice = Invoice::create([
                 'company_id' => $activeCompany->id,
                 'customer_id' => $validated['customer_id'] ?? null,
@@ -354,13 +358,14 @@ class InvoiceController extends Controller
                 'invoice_date' => $validated['invoice_date'] ?? now(),
                 'due_date' => $validated['due_date'] ?? now()->addDays(30),
                 'payment_term' => $validated['payment_term'] ?? null,
-                'vat_rate' => $validated['vat_rate'] ?? null,
+                'vat_rate' => $vat['vat_rate'],
+                'vat_treatment' => $vat['vat_treatment'],
                 'intro' => $validated['intro'] ?? null,
                 'desc' => $validated['desc'] ?? null,
                 'notes' => $validated['notes'] ?? null,
                 'customer_reference' => $validated['customer_reference'] ?? null,
                 'email_message' => $validated['email_message'] ?? null,
-                'status' => $validated['status'],
+                'status' => $this->draftInvoiceStatusId($validated['status'] ?? null),
                 'payment_status' => Invoice::PAYMENT_UNPAID,
                 'ip_transfer_type' => $validated['ip_transfer_type'] ?? null,
                 'is_recurring' => $recurring,
@@ -514,18 +519,22 @@ class InvoiceController extends Controller
         DB::beginTransaction();
         try {
             // Update invoice
+            $validated = $request->validated();
+            $vat = $this->vatPersistAttributes($activeCompany, $validated);
+
             $invoice->update(array_merge([
-                'customer_id' => $request->validated()['customer_id'] ?? null,
-                'invoice_date' => $request->validated()['invoice_date'] ?? $invoice->invoice_date,
-                'due_date' => $request->validated()['due_date'] ?? null,
-                'payment_term' => $request->validated()['payment_term'] ?? null,
-                'vat_rate' => $request->validated()['vat_rate'] ?? $invoice->vat_rate,
+                'customer_id' => $validated['customer_id'] ?? null,
+                'invoice_date' => $validated['invoice_date'] ?? $invoice->invoice_date,
+                'due_date' => $validated['due_date'] ?? null,
+                'payment_term' => $validated['payment_term'] ?? null,
+                'vat_rate' => $vat['vat_rate'] ?? $invoice->vat_rate,
+                'vat_treatment' => $vat['vat_treatment'],
                 'intro' => $request->validated()['intro'] ?? null,
                 'desc' => $request->validated()['desc'] ?? null,
                 'notes' => $request->validated()['notes'] ?? null,
                 'customer_reference' => $request->validated()['customer_reference'] ?? null,
                 'email_message' => $request->validated()['email_message'] ?? $invoice->email_message,
-                'status' => $request->validated()['status'],
+                'status' => $invoice->status,
                 'ip_transfer_type' => $request->validated()['ip_transfer_type'] ?? null,
             ], $this->recurringAttributes($request, $invoice)));
 
@@ -600,7 +609,7 @@ class InvoiceController extends Controller
         }
 
         if (! $invoice->isDraft()) {
-            $message = 'Only draft invoices can be deleted.';
+            $message = 'Finalized invoices cannot be deleted. Create a credit note instead of changing an issued invoice.';
 
             if ($request->expectsJson()) {
                 return response()->json([
@@ -781,12 +790,7 @@ class InvoiceController extends Controller
                 }
             }
 
-            if ($invoice->isDraft()) {
-                $sentStatus = Status::forTable('invoices')->where('name', 'Sent')->first();
-                if ($sentStatus) {
-                    $invoice->update(['status' => $sentStatus->id]);
-                }
-            }
+            $this->markInvoiceIssued($invoice);
 
             $invoice->update(['needs_resend' => false]);
 
@@ -921,13 +925,14 @@ class InvoiceController extends Controller
 
     private function invoicePdf(Invoice $invoice): DomPdf
     {
-        $invoice->loadMissing(['customer', 'items.service', 'company.companySetting', 'offer', 'blocks']);
+        $invoice->loadMissing(['customer', 'items.service', 'company.companySetting', 'offer', 'blocks', 'parentInvoice']);
 
         $pdf = \App\Support\CompanyDocumentTemplate::invoicePdf($invoice->company);
 
         return Pdf::loadView($pdf['view'], [
             'invoice' => $invoice,
-            'vatRate' => SiteSetting::getInteger('default_vat_rate', 21),
+            'vatRate' => $invoice->appliedVatRate(),
+            'vatWording' => BelgianVatTreatment::wording($invoice),
             'layout' => $pdf['layout'],
         ])->setPaper('a4');
     }
@@ -982,7 +987,7 @@ class InvoiceController extends Controller
 
         $invoice = Invoice::where('id', $invoice)
             ->where('company_id', $activeCompany->id)
-            ->with(['customer', 'items.service', 'company.companySetting'])
+            ->with(['customer', 'items.service', 'company.companySetting', 'parentInvoice'])
             ->firstOrFail();
 
         $ublService = new UblInvoiceService();
@@ -1192,49 +1197,67 @@ class InvoiceController extends Controller
             return $deny;
         }
 
-        $source = Invoice::where('id', $invoice)
-            ->where('company_id', $activeCompany?->id)
-            ->with(['items', 'statusRelation'])
-            ->firstOrFail();
-
-        if ($source->isDraft()) {
-            return back()->with('error', 'Only sent invoices can be credited. Send this invoice first or delete the draft.');
-        }
-
-        if ($source->parent_invoice_id) {
-            return back()->with('error', 'Credit notes cannot be credited again.');
-        }
-
         $draftStatus = Status::forTable('invoices')->where('name', 'Draft')->first();
 
-        $credit = DB::transaction(function () use ($source, $draftStatus, $activeCompany) {
-            $credit = Invoice::create([
-                'company_id' => $activeCompany->id,
-                'customer_id' => $source->customer_id,
-                'offer_id' => $source->offer_id,
-                'invoice_number' => null,
-                'invoice_date' => now(),
-                'due_date' => now(),
-                'intro' => $source->intro,
-                'desc' => 'Credit note for '.$source->invoice_number,
-                'notes' => $source->notes,
-                'status' => $draftStatus?->id,
-                'payment_status' => Invoice::PAYMENT_UNPAID,
-                'parent_invoice_id' => $source->id,
-            ]);
+        try {
+            $credit = DB::transaction(function () use ($invoice, $activeCompany, $draftStatus) {
+                $source = Invoice::where('id', $invoice)
+                    ->where('company_id', $activeCompany?->id)
+                    ->with(['items', 'statusRelation', 'creditNotes.items'])
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            foreach ($source->items as $item) {
-                InvoiceItem::create([
-                    'invoice_id' => $credit->id,
-                    'service_id' => $item->service_id,
-                    'description' => $item->description,
-                    'quantity' => -1 * abs((float) $item->quantity),
-                    'price' => $item->price,
+                if ($source->isCreditNote()) {
+                    throw new \RuntimeException('Credit notes cannot be credited again.');
+                }
+
+                if ($source->isDraft()) {
+                    throw new \RuntimeException('Only sent invoices can be credited. Send this invoice first or delete the draft.');
+                }
+
+                $remaining = CreditNoteCorrection::remainingLines($source);
+                if ($remaining === []) {
+                    throw new \RuntimeException('This invoice has already been fully credited.');
+                }
+
+                $reference = $source->invoice_number ?: ('#'.$source->id);
+
+                $credit = Invoice::create([
+                    'company_id' => $activeCompany->id,
+                    'customer_id' => $source->customer_id,
+                    'offer_id' => $source->offer_id,
+                    'invoice_number' => null,
+                    'invoice_date' => now(),
+                    'due_date' => now(),
+                    'intro' => $source->intro,
+                    'desc' => 'Credit note for '.$reference,
+                    'notes' => $source->notes,
+                    'vat_rate' => $source->vat_rate,
+                    'vat_treatment' => $source->vat_treatment,
+                    'status' => $draftStatus?->id,
+                    'payment_status' => Invoice::PAYMENT_UNPAID,
+                    'parent_invoice_id' => $source->id,
+                    'ip_transfer_type' => $source->ip_transfer_type,
                 ]);
-            }
 
-            return $credit;
-        });
+                foreach ($remaining as $line) {
+                    $item = new InvoiceItem([
+                        'service_id' => $line['service_id'],
+                        'description' => $line['description'],
+                        'quantity' => -1 * abs($line['quantity']),
+                        'price' => $line['price'],
+                    ]);
+                    $item->calculateTotal();
+                    $credit->items()->save($item);
+                }
+
+                return $credit;
+            });
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            abort(404);
+        }
 
         return redirect()->route('invoices.edit', $credit->id)->with('status', 'credit-note-created');
     }
@@ -1371,6 +1394,7 @@ class InvoiceController extends Controller
         }
 
         $this->assignIssuedNumber($invoice);
+        $this->markInvoiceIssued($invoice);
         $peppol->send($invoice);
 
         return back()->with('status', 'peppol-sent');
@@ -1399,6 +1423,7 @@ class InvoiceController extends Controller
 
         try {
             $this->assignIssuedNumber($invoice);
+            $this->markInvoiceIssued($invoice);
             $result = $postbode->sendInvoice(
                 $invoice,
                 $settings,
@@ -1574,7 +1599,7 @@ class InvoiceController extends Controller
             return null;
         }
 
-        $message = 'Sent invoices cannot be edited or modified. Create a credit note or a new recurring schedule instead.';
+        $message = 'Finalized invoices cannot be edited or deleted. Create a credit note instead of changing an issued invoice.';
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -1739,16 +1764,46 @@ class InvoiceController extends Controller
 
         $invoice->loadMissing('items');
         $context = $invoice->isCreditNote() ? 'credit_notes' : 'invoices';
-        $invoice->invoice_number = $this->generateInvoiceNumber($invoice->company_id, $context);
+        $at = $invoice->invoice_date?->copy() ?? now();
+        $invoice->invoice_number = app(NumberingSeriesService::class)->nextForCompany($invoice->company_id, $context, $at);
         $invoice->save();
     }
 
-    /**
-     * Generate invoice number automatically.
-     */
-    private function generateInvoiceNumber(int $companyId, string $context = 'invoices'): string
+    private function markInvoiceIssued(Invoice $invoice): void
     {
-        return app(NumberingSeriesService::class)->nextForCompany($companyId, $context);
+        $invoice->loadMissing('statusRelation');
+        if (! $invoice->isDraft()) {
+            return;
+        }
+
+        $sentStatus = Status::forTable('invoices')->where('name', 'Sent')->first();
+        if ($sentStatus) {
+            $invoice->update(['status' => $sentStatus->id]);
+        }
+    }
+
+    private function draftInvoiceStatusId(mixed $requested): int|string|null
+    {
+        $draftId = Status::where('for', 'invoices')->where('name', 'Draft')->value('id');
+
+        return $draftId ?? $requested;
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array{vat_treatment: string, vat_rate: mixed}
+     */
+    private function vatPersistAttributes($company, array $validated): array
+    {
+        $customer = null;
+        if (! empty($validated['customer_id'])) {
+            $customer = Customer::query()
+                ->where('company_id', $company->id)
+                ->with('country')
+                ->find($validated['customer_id']);
+        }
+
+        return BelgianVatTreatment::persistAttributes($company, $customer, $validated['vat_rate'] ?? null);
     }
 
 }

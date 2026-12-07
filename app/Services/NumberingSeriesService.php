@@ -3,26 +3,30 @@
 namespace App\Services;
 
 use App\Models\Company;
+use App\Models\Invoice;
 use App\Models\NumberingSeries;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 class NumberingSeriesService
 {
-    public function periodToken(NumberingSeries $series): string
+    public function periodToken(NumberingSeries $series, ?CarbonInterface $at = null): string
     {
+        $at = $at ?? now();
+
         return match ($series->year_month) {
-            'year' => now()->format('Y'),
-            'year_short' => now()->format('y'),
-            'year_month' => now()->format('Ym'),
-            'year_short_month' => now()->format('ym'),
+            'year' => $at->format('Y'),
+            'year_short' => $at->format('y'),
+            'year_month' => $at->format('Ym'),
+            'year_short_month' => $at->format('ym'),
             default => '',
         };
     }
 
-    public function preview(NumberingSeries $series): string
+    public function preview(NumberingSeries $series, ?CarbonInterface $at = null): string
     {
         $prefix = (string) ($series->prefix ?? '');
-        $period = $this->periodToken($series);
+        $period = $this->periodToken($series, $at);
         $separator = (string) ($series->separator ?? '-');
         $digits = (int) ($series->digits ?: 4);
         $counter = max(1, (int) ($series->next_number ?: 1));
@@ -37,23 +41,50 @@ class NumberingSeriesService
         return $formatted;
     }
 
-    public function allocateNext(NumberingSeries $series): string
+    /**
+     * Allocate the next number under a row lock. Existing issued numbers
+     * (including soft-deleted invoices) are never reused. Gaps from failed
+     * later steps are left unused; cancelled documents are not dropped from
+     * the sequence.
+     *
+     * CONFIRM: Belgian practice does not require unused numbers to be
+     * recycled when a send fails after allocation outside a shared
+     * transaction, or when a document is later credited.
+     */
+    public function allocateNext(NumberingSeries $series, ?CarbonInterface $at = null): string
     {
-        return DB::transaction(function () use ($series) {
+        $at = $at ?? now();
+
+        return DB::transaction(function () use ($series, $at) {
             $locked = NumberingSeries::query()->lockForUpdate()->findOrFail($series->id);
-            $periodKey = $this->restartPeriodKey($locked);
+            $periodKey = $this->restartPeriodKey($locked, $at);
 
             if ($this->shouldResetCounter($locked, $periodKey)) {
                 $locked->next_number = '1';
             }
 
-            $formatted = $this->preview($locked);
+            do {
+                $formatted = $this->preview($locked, $at);
+                $taken = $this->numberIsTaken((int) $locked->company_id, $formatted);
+                if ($taken) {
+                    $locked->next_number = (string) (((int) $locked->next_number) + 1);
+                }
+            } while ($taken);
+
             $locked->next_number = (string) (((int) $locked->next_number) + 1);
             $locked->last_period = $periodKey ?: $locked->last_period;
             $locked->save();
 
             return $formatted;
         });
+    }
+
+    private function numberIsTaken(int $companyId, string $number): bool
+    {
+        return Invoice::withTrashed()
+            ->where('company_id', $companyId)
+            ->where('invoice_number', $number)
+            ->exists();
     }
 
     public function resolveForCompany(Company $company, string $context = 'invoices'): ?NumberingSeries
@@ -210,16 +241,17 @@ class NumberingSeriesService
         };
     }
 
-    public function nextForCompany(int $companyId, string $context = 'invoices'): string
+    public function nextForCompany(int $companyId, string $context = 'invoices', ?CarbonInterface $at = null): string
     {
         $company = Company::query()->findOrFail($companyId);
         $series = $this->resolveForCompany($company, $context);
+        $at = $at ?? now();
 
         if (! $series) {
-            return $this->legacyFallback($companyId, $context);
+            return $this->legacyFallback($companyId, $context, $at);
         }
 
-        return $this->allocateNext($series);
+        return $this->allocateNext($series, $at);
     }
 
     /**
@@ -242,11 +274,13 @@ class NumberingSeriesService
         return $this->preview($series);
     }
 
-    protected function restartPeriodKey(NumberingSeries $series): string
+    protected function restartPeriodKey(NumberingSeries $series, ?CarbonInterface $at = null): string
     {
+        $at = $at ?? now();
+
         return match ($series->restart_count ?? 'annual') {
-            'monthly' => now()->format('Y-m'),
-            'annual' => now()->format('Y'),
+            'monthly' => $at->format('Y-m'),
+            'annual' => $at->format('Y'),
             default => '',
         };
     }
@@ -260,9 +294,9 @@ class NumberingSeriesService
         return filled($series->last_period) && $series->last_period !== $periodKey;
     }
 
-    protected function legacyFallback(int $companyId, string $context): string
+    protected function legacyFallback(int $companyId, string $context, ?CarbonInterface $at = null): string
     {
-        $year = now()->format('Y');
+        $year = ($at ?? now())->format('Y');
         $prefix = $context === 'credit_notes' ? 'CRN-' : ($context === 'invoices' ? 'INV-' : 'OFF-');
         $prefixPattern = rtrim($prefix, '-');
 

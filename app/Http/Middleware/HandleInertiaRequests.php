@@ -89,6 +89,7 @@ class HandleInertiaRequests extends Middleware
                 'city' => $active->city,
                 'email' => $active->email,
                 'vat_number' => $active->vat_number,
+                'vat_regime' => $active->vat_regime,
                 'iban' => $settings?->iban,
                 'self_employed_activity' => $active->self_employed_activity,
                 'theme' => [

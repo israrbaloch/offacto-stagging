@@ -13,17 +13,19 @@
     $fromName = \App\Support\CompanyLegalInformation::legalName($company);
     $toName = $customer?->org_name ?: trim(($customer?->first_name.' '.$customer?->surname)) ?: 'Client to be selected';
     $client = trim(($customer?->first_name.' '.$customer?->surname));
-    $vatRate = $vatRate ?? 21;
+    $vatRate = $vatRate ?? $invoice->appliedVatRate();
     $logo = CompanyBranding::pdfLogoOrDefault($settings);
     $scope = $invoice->desc ?: $invoice->intro;
     $ipTypes = Invoice::getIpTransferTypes();
     $copyrightLabel = filled($invoice->ip_transfer_type) ? ($ipTypes[$invoice->ip_transfer_type] ?? null) : null;
+    $isCredit = $invoice->isCreditNote();
+    $originalReference = \App\Support\CreditNoteCorrection::originalReference($invoice);
 @endphp
 <!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
-    <title>Invoice {{ $invoice->invoice_number }}</title>
+    <title>{{ $isCredit ? 'Credit note' : 'Invoice' }} {{ $invoice->invoice_number }}</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 10pt; color: #475569; line-height: 1.5; }
@@ -68,9 +70,12 @@
         </tr>
     </table>
 
-    <div class="title">Invoice</div>
+    <div class="title">{{ $isCredit ? 'Credit note' : 'Invoice' }}</div>
     <div class="date-line">Date: {{ optional($invoice->invoice_date)->format('F j, Y') ?: '—' }}</div>
-    @if($invoice->due_date)
+    @if($originalReference)
+        <div class="date-line">Original invoice: {{ $originalReference }}</div>
+    @endif
+    @if($invoice->due_date && ! $isCredit)
         <div class="date-line">Due date: {{ $invoice->due_date->format('F j, Y') }}</div>
     @endif
     @if($invoice->offer?->offer_number)
@@ -163,6 +168,8 @@
             </tr>
         </tfoot>
     </table>
+
+    @include('partials.invoice-vat-wording', ['invoice' => $invoice, 'vatWording' => $vatWording ?? null])
 
     @include('partials.invoice-payment')
 

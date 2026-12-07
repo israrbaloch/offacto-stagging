@@ -42,6 +42,16 @@ final class CompanyLegalInformation
         return $value !== '' ? $value : null;
     }
 
+    /**
+     * Belgian CBE/KBO identifier as 10 digits, for ICD 0208.
+     */
+    public static function enterpriseNumberDigits(?Company $company): ?string
+    {
+        $digits = preg_replace('/\D+/', '', (string) self::enterpriseNumber($company));
+
+        return strlen((string) $digits) === 10 ? $digits : null;
+    }
+
     public static function vatNumber(?Company $company): ?string
     {
         $value = trim((string) ($company?->vat_number ?? ''));

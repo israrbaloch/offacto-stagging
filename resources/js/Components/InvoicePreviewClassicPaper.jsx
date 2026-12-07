@@ -26,6 +26,8 @@ export default function InvoicePreviewClassicPaper({
     theme = {},
     logoUrl,
     documentType = 'invoice',
+    intraEu = false,
+    vatWording = '',
     legalLines = [],
     fromVatNumber = '',
     toVatNumber = '',
@@ -44,7 +46,8 @@ export default function InvoicePreviewClassicPaper({
     const priceHeader = priceColumnLabel(items, []).replace(' (excl. VAT)', '');
     const calcSubtotal = subtotalFromLines(priced);
     const subtotal = totalsOverride?.subtotal ?? calcSubtotal;
-    const vat = totalsOverride?.tax ?? vatAmount(calcSubtotal, vatRate);
+    const notice = vatWording || (intraEu ? t('invoices.reverse_charge_short') : '');
+    const vat = totalsOverride?.tax ?? (notice ? 0 : vatAmount(calcSubtotal, vatRate));
     const total = totalsOverride?.total ?? totalAmount(subtotal, vat);
 
     const title =
@@ -185,6 +188,7 @@ export default function InvoicePreviewClassicPaper({
                         <span>{money(total)}</span>
                     </div>
                 </div>
+                {notice ? <div className="offacto-demo-paper-rc">{notice}</div> : null}
                 {documentType === 'invoice' ? (
                     <InvoicePaymentBlock
                         dueDate={dueDate}

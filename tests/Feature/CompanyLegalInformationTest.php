@@ -147,7 +147,7 @@ class CompanyLegalInformationTest extends TestCase
         $xml = (new UblInvoiceService())->generate($invoice);
 
         $this->assertStringContainsString('<cbc:RegistrationName>Seller BV</cbc:RegistrationName>', $xml);
-        $this->assertStringContainsString('<cbc:CompanyID>0123.456.749</cbc:CompanyID>', $xml);
+        $this->assertStringContainsString('<cbc:CompanyID schemeID="0208">0123456749</cbc:CompanyID>', $xml);
         $this->assertStringContainsString('<cbc:CompanyLegalForm>BV</cbc:CompanyLegalForm>', $xml);
         $this->assertStringContainsString('<cbc:Name>RPR Antwerpen, afdeling Turnhout</cbc:Name>', $xml);
         $this->assertStringContainsString('<cbc:IdentificationCode>BE</cbc:IdentificationCode>', $xml);
