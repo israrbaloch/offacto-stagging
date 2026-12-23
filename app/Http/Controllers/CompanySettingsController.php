@@ -13,6 +13,7 @@ use App\Services\NumberingSeriesService;
 use App\Support\CompanyAccess;
 use App\Support\CompanyIntegrations;
 use App\Support\CompanyReminderPolicy;
+use App\Support\CompanySettingsPresentation;
 use App\Support\CompanyTeamRoles;
 use App\Support\PublicStorage;
 use Illuminate\Http\RedirectResponse;
@@ -222,7 +223,7 @@ class CompanySettingsController extends Controller
 
         return [
             'company' => $company,
-            'companySettings' => $companySettings,
+            'companySettings' => CompanySettingsPresentation::forFrontend($companySettings),
             'invoiceLogoUrl' => PublicStorage::url($companySettings->invoice_logo),
             'numberingSeriesList' => $numberingSeriesList,
             'activeNumberingSeriesId' => $companySettings->numbering_series,

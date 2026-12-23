@@ -10,6 +10,25 @@ class CompanySetting extends Model
     use HasFactory;
 
     /**
+     * Encrypted integration credentials are server-side only and must never be
+     * serialized into browser-facing responses, even if a future response path
+     * accidentally serializes the model.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'mollie_test_key',
+        'mollie_live_key',
+        'postbode_test_token',
+        'postbode_live_token',
+        'peppol_test_token',
+        'peppol_live_token',
+        'whatsapp_api_access_token',
+        'creditsafe_test_api_key',
+        'creditsafe_live_api_key',
+    ];
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array<int, string>

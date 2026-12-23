@@ -14,6 +14,7 @@ use App\Models\CompanySetting;
 use App\Models\SiteSetting;
 use App\Models\Status;
 use App\Support\CompanyAccess;
+use App\Support\CompanySettingsPresentation;
 use App\Support\PublicStorage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -234,7 +235,7 @@ class ProfileController extends Controller
         $companySettings->refresh();
 
         if ($request->expectsJson()) {
-            $responseData = $companySettings->toArray();
+            $responseData = CompanySettingsPresentation::forFrontend($companySettings);
             if (! empty($responseData['invoice_logo'])) {
                 $responseData['invoice_logo_url'] = PublicStorage::url($responseData['invoice_logo']);
             }
